@@ -1,0 +1,320 @@
+#!/usr/bin/env node
+// Apple Music playlists: list, back up, delete and restore. No dependencies; talks to Music through osascript (JXA).
+import { execFileSync } from 'node:child_process';
+import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
+import { createInterface } from 'node:readline/promises';
+import { fileURLToPath } from 'node:url';
+import { parseArgs } from 'node:util';
+import path from 'node:path';
+
+const HELP = `Usage: node playlists.mjs <command> [options]
+
+Commands
+  list                 Show the playlists the filters select (changes nothing)
+  backup               Write the selected playlists and their tracks to a CSV
+  delete               Back up, confirm, then delete the selected playlists
+  restore <file.csv>   Recreate playlists from a backup CSV
+
+Filters (list, backup, delete)
+  --match <glob>       Only playlists whose name matches, e.g. "2015 - *" (repeatable, case-insensitive)
+  --dupes-only         Only exact duplicates: same name (or "name 1") and the same songs in the same order;
+                       the first copy is kept
+  --keep <name>        Never touch this playlist (repeatable)
+
+Options
+  --out <file>         Backup file (default: backups/playlists-<timestamp>.csv)
+  --no-backup          delete: skip the automatic backup
+  --yes                delete: skip the typed confirmation
+  -h, --help           Show this help
+
+Always kept: the library ("Music"), folders, "Music Videos" and "Favourite Songs".`;
+
+const KEEP = ['Music Videos', 'Favourite Songs']; // Apple's built-in smart playlists
+const HERE = path.dirname(fileURLToPath(import.meta.url));
+const COLUMNS = ['playlist_id', 'playlist', 'smart', 'position', 'track_id', 'artist', 'title', 'album', 'duration'];
+
+// ---------- pure helpers (tested in playlists.test.mjs) ----------
+
+export const globToRegex = (glob) =>
+  new RegExp('^' + glob.replace(/[.+^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*').replace(/\?/g, '.') + '$', 'i');
+
+const norm = (s) => s.trim().toLowerCase();
+
+// Duplicates = same base name and identical track list (order included). "X 1" counts as "X" only if "X" exists,
+// so "Top 40" and "Top 100" never group.
+export function findDupes(playlists) {
+  const names = new Set(playlists.map((p) => norm(p.name)));
+  const base = (name) => {
+    const m = norm(name).match(/^(.*\S)\s+\d+$/);
+    return m && names.has(m[1]) ? m[1] : norm(name);
+  };
+  const first = new Map();
+  const dupes = [];
+  for (const p of playlists) {
+    // artist+title, not track ID: Music's "X 1" copies often point at duplicate library entries of the same songs
+    const key = base(p.name) + '\0' + p.tracks.map((t) => norm(`${t.artist}\t${t.title}`)).join('\n');
+    if (first.has(key)) dupes.push({ ...p, dupeOf: first.get(key) });
+    else first.set(key, p);
+  }
+  return dupes;
+}
+
+const cell = (v) => {
+  const s = String(v ?? '');
+  return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+};
+
+export function toCsv(playlists) {
+  const rows = [COLUMNS];
+  for (const p of playlists) {
+    if (!p.tracks.length) rows.push([p.id, p.name, p.smart, 0, '', '', '', '', '']); // keeps empty playlists restorable
+    p.tracks.forEach((t, i) => rows.push([p.id, p.name, p.smart, i + 1, t.id, t.artist, t.title, t.album, t.duration]));
+  }
+  return rows.map((r) => r.map(cell).join(',')).join('\n') + '\n';
+}
+
+export function parseCsv(text) {
+  const rows = [];
+  let row = [], field = '', quoted = false;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (quoted) {
+      if (c !== '"') field += c;
+      else if (text[i + 1] === '"') { field += '"'; i++; }
+      else quoted = false;
+    } else if (c === '"') quoted = true;
+    else if (c === ',') { row.push(field); field = ''; }
+    else if (c === '\n') { row.push(field); rows.push(row); row = []; field = ''; }
+    else if (c !== '\r') field += c;
+  }
+  if (field || row.length) { row.push(field); rows.push(row); }
+  return rows;
+}
+
+// CSV rows -> [{id, name, smart, tracks:[...]}] in file order.
+export function fromCsv(text) {
+  const [header, ...rows] = parseCsv(text);
+  if (header?.join(',') !== COLUMNS.join(',')) throw new Error('not a playlists backup CSV (unexpected header)');
+  const byId = new Map();
+  for (const r of rows) {
+    const o = Object.fromEntries(COLUMNS.map((c, i) => [c, r[i] ?? '']));
+    if (!byId.has(o.playlist_id)) byId.set(o.playlist_id, { id: o.playlist_id, name: o.playlist, smart: o.smart === 'true', tracks: [] });
+    if (o.track_id) byId.get(o.playlist_id).tracks.push({ id: o.track_id, artist: o.artist, title: o.title, album: o.album, position: Number(o.position) });
+  }
+  for (const p of byId.values()) p.tracks.sort((a, b) => a.position - b.position);
+  return [...byId.values()];
+}
+
+// Backup tracks -> library track IDs: same track ID first, else same artist + title.
+// Songs streamed from Apple Music but never added to the library are not in it and cannot be added by script.
+export function resolveTracks(tracks, lib) {
+  const ids = new Set(lib.ids);
+  const byName = new Map();
+  lib.ids.forEach((id, i) => {
+    const k = norm(`${lib.artists[i]}\t${lib.titles[i]}`);
+    if (!byName.has(k)) byName.set(k, id);
+  });
+  const found = [], missing = [];
+  for (const t of tracks) {
+    const id = ids.has(t.id) ? t.id : byName.get(norm(`${t.artist}\t${t.title}`));
+    if (id) found.push(id);
+    else missing.push(t);
+  }
+  return { found, missing };
+}
+
+// ---------- Music (JXA) ----------
+
+const sleep = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+
+// Runs fn(Music, ...args) inside Music's JXA runtime. Args travel as JSON on argv, never spliced into source.
+// shortcut: argv caps at ~1 MB, enough for ~5,000 tracks per playlist; switch to a temp file if a restore hits E2BIG.
+function jxa(fn, ...args) {
+  const src = `function run(argv) { const Music = Application('Music');
+    return JSON.stringify((${fn})(Music, ...argv.map((a) => JSON.parse(a)))); }`;
+  const call = () =>
+    execFileSync('osascript', ['-l', 'JavaScript', '-e', src, ...args.map((a) => JSON.stringify(a))], {
+      encoding: 'utf8', maxBuffer: 256 * 1024 * 1024, timeout: 600_000, stdio: ['ignore', 'pipe', 'pipe'],
+    });
+  let out;
+  try {
+    out = call();
+  } catch (e) {
+    // Music sometimes drops the Apple Event connection (-609) or times out (-1712) mid-run; one retry covers it.
+    if (!/-609|-1712/.test(String(e.stderr))) throw new Error(String(e.stderr || e.message).trim());
+    sleep(3000);
+    out = call();
+  }
+  return JSON.parse(out);
+}
+
+const listMeta = () =>
+  jxa((Music) => {
+    const ups = Music.userPlaylists;
+    const ids = ups.persistentID(), names = ups.name(), kinds = ups.specialKind(), smart = ups.smart();
+    return ids.map((id, i) => ({ id, name: names[i], kind: kinds[i], smart: smart[i] }));
+  });
+
+const fetchTracks = (id) =>
+  jxa((Music, id) => {
+    const p = Music.userPlaylists.whose({ persistentID: id });
+    if (!p.length) return null;
+    const t = p[0].tracks;
+    const ids = t.persistentID(), artist = t.artist(), title = t.name(), album = t.album(), dur = t.duration();
+    return ids.map((tid, i) => ({ id: tid, artist: artist[i], title: title[i], album: album[i], duration: Math.round(dur[i]) }));
+  }, id);
+
+const deleteOne = (id) =>
+  jxa((Music, id) => {
+    const p = Music.userPlaylists.whose({ persistentID: id });
+    if (!p.length) return 'gone';
+    Music.delete(p[0]);
+    return 'deleted';
+  }, id);
+
+const libraryIndex = () =>
+  jxa((Music) => {
+    const t = Music.libraryPlaylists[0].tracks;
+    return { ids: t.persistentID(), artists: t.artist(), titles: t.name() };
+  });
+
+// Takes library track IDs only: JXA's multi-field whose() fails with "Can't convert types", so matching happens in Node.
+const restoreOne = (name, ids) =>
+  jxa((Music, name, ids) => {
+    const lib = Music.libraryPlaylists[0].tracks;
+    const pl = Music.make({ new: 'userPlaylist', withProperties: { name } });
+    for (const id of ids) Music.duplicate(lib.whose({ persistentID: id })[0], { to: pl });
+    return ids.length;
+  }, name, ids);
+
+// ---------- UI ----------
+
+const tty = process.stderr.isTTY;
+const progress = (i, n, msg) =>
+  process.stderr.write(tty ? `\r\x1b[K[${i}/${n}] ${msg}` : `[${i}/${n}] ${msg}\n`);
+const progressDone = () => tty && process.stderr.write('\r\x1b[K');
+
+function loadTracks(playlists) {
+  playlists.forEach((p, i) => {
+    progress(i + 1, playlists.length, `reading "${p.name}"`);
+    p.tracks ??= fetchTracks(p.id) ?? [];
+  });
+  progressDone();
+}
+
+function select(opts) {
+  const keep = new Set([...KEEP, ...opts.keep]);
+  const globs = opts.match.map(globToRegex);
+  let picked = listMeta().filter(
+    (p) => p.kind === 'none' && !keep.has(p.name) && (!globs.length || globs.some((g) => g.test(p.name))),
+  );
+  if (opts['dupes-only']) {
+    loadTracks(picked);
+    picked = findDupes(picked);
+  }
+  return picked;
+}
+
+function show(playlists) {
+  for (const p of playlists) {
+    const extra = p.dupeOf ? `  (duplicate of "${p.dupeOf.name}")` : p.smart ? '  (smart)' : '';
+    console.log(`  ${p.name}${p.tracks ? ` [${p.tracks.length}]` : ''}${extra}`);
+  }
+  console.log(`${playlists.length} playlist(s) selected.`);
+}
+
+function backup(playlists, out) {
+  loadTracks(playlists);
+  const file = path.resolve(out ?? path.join(HERE, 'backups', `playlists-${new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19)}.csv`));
+  mkdirSync(path.dirname(file), { recursive: true });
+  writeFileSync(file, toCsv(playlists));
+  const tracks = playlists.reduce((n, p) => n + p.tracks.length, 0);
+  console.log(`Backed up ${playlists.length} playlist(s), ${tracks} track entries -> ${file}`);
+  return file;
+}
+
+async function confirm(n) {
+  if (!process.stdin.isTTY) throw new Error('no terminal to confirm in; rerun with --yes');
+  const rl = createInterface({ input: process.stdin, output: process.stdout });
+  const answer = await rl.question(`Delete ${n} playlist(s)? This cannot be undone. Type ${n} to confirm: `);
+  rl.close();
+  return answer.trim() === String(n);
+}
+
+async function main() {
+  const { values: opts, positionals } = parseArgs({
+    allowPositionals: true,
+    options: {
+      match: { type: 'string', multiple: true, default: [] },
+      keep: { type: 'string', multiple: true, default: [] },
+      'dupes-only': { type: 'boolean', default: false },
+      out: { type: 'string' },
+      'no-backup': { type: 'boolean', default: false },
+      yes: { type: 'boolean', default: false },
+      help: { type: 'boolean', short: 'h', default: false },
+    },
+  });
+  const [cmd, file] = positionals;
+  if (opts.help || !cmd) return console.log(HELP);
+
+  if (cmd === 'list') return show(select(opts));
+  if (cmd === 'backup') {
+    const picked = select(opts);
+    return picked.length ? backup(picked, opts.out) : console.log('Nothing selected.');
+  }
+
+  if (cmd === 'delete') {
+    const picked = select(opts);
+    if (!picked.length) return console.log('Nothing selected.');
+    show(picked);
+    if (!opts.yes && !(await confirm(picked.length))) return console.log('Cancelled, nothing deleted.');
+    if (!opts['no-backup']) backup(picked, opts.out);
+    const tally = { deleted: 0, gone: 0 }, failed = [];
+    picked.forEach((p, i) => {
+      progress(i + 1, picked.length, `deleting "${p.name}"`);
+      try { tally[deleteOne(p.id)]++; } catch (e) { failed.push(`${p.name}: ${e.message}`); }
+    });
+    progressDone();
+    console.log(`Deleted ${tally.deleted}, already gone ${tally.gone}, failed ${failed.length}.`);
+    if (failed.length) { console.log(failed.map((f) => '  ' + f).join('\n')); process.exitCode = 1; }
+    return;
+  }
+
+  if (cmd === 'restore') {
+    if (!file) throw new Error('restore needs a backup file: node playlists.mjs restore backups/<file>.csv');
+    const globs = opts.match.map(globToRegex);
+    const wanted = fromCsv(readFileSync(file, 'utf8')).filter((p) => !globs.length || globs.some((g) => g.test(p.name)));
+    const existing = new Set(listMeta().map((p) => p.name)); // names present before this run; rerunning skips finished ones
+    const lib = libraryIndex();
+    let made = 0, skipped = 0, added = 0;
+    const missing = [];
+    wanted.forEach((p, i) => {
+      if (existing.has(p.name)) return skipped++;
+      progress(i + 1, wanted.length, `restoring "${p.name}" (${p.tracks.length} tracks)`);
+      const r = resolveTracks(p.tracks, lib);
+      added += restoreOne(p.name, r.found);
+      made++;
+      missing.push(...r.missing.map((t) => ({ ...t, playlist: p.name })));
+    });
+    progressDone();
+    console.log(`Restored ${made} playlist(s) with ${added} track(s); skipped ${skipped} (name already exists).`);
+    if (missing.length) {
+      const out = file.replace(/\.csv$/i, '') + '.missing.csv';
+      const rows = [['playlist', 'artist', 'title', 'album'], ...missing.map((t) => [t.playlist, t.artist, t.title, t.album])];
+      writeFileSync(out, rows.map((r) => r.map(cell).join(',')).join('\n') + '\n');
+      console.log(`${missing.length} track(s) are not in your library (streamed, never added); listed in ${out}`);
+    }
+    if (wanted.some((p) => p.smart)) console.log('Note: smart playlists come back as regular playlists with the tracks they held at backup time.');
+    return;
+  }
+
+  throw new Error(`unknown command "${cmd}" (try --help)`);
+}
+
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  main().catch((e) => {
+    progressDone();
+    console.error(`Error: ${e.message}`);
+    process.exitCode = 1;
+  });
+}
