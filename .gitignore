@@ -78,3 +78,7 @@ coverage/
 htmlcov/
 .pytest_cache/
 *.lcov
+
+# Playlist backups: personal library data, never commit
+backups/
+*.missing.csv
