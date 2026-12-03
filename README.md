@@ -2,6 +2,8 @@
 
 List, back up, delete and restore Apple Music playlists on macOS from the terminal. Apple Music has no multi-select delete for playlists; this does it in bulk, with a backup first.
 
+The story behind it: [There Is No Ctrl+A, Delete for Apple Music Playlists. So I Built One](https://medium.com/@raymonepping/there-is-no-ctrl-a-delete-for-apple-music-playlists-671006e950c7) on Medium.
+
 Needs macOS with the Music app and Node.js 20 or later. No dependencies. The first run asks whether your terminal may control Music: allow it.
 
 ## Usage
@@ -32,7 +34,7 @@ Always kept: the library (`Music`), folders, `Music Videos` and `Favourite Songs
 ## Things to know
 
 - Songs you own (purchased or imported) stay in your library when a playlist is deleted. Apple Music songs that are in your library only through a playlist can leave with it: one run here took a library from 6,713 to 1,801 tracks.
-- With Sync Library on, deletions and restores reach all your devices. A device that has not synced yet can push deleted playlists back: here 108 of 219 returned hours later, under new IDs. Open Music on your other devices and let them sync before you delete, and run `list` afterwards to check.
+- With Sync Library on, deletions and restores reach all your devices. A device that has not synced yet can push deleted playlists back: here 108 of 219 returned within fifteen minutes, under new IDs. Open Music on your other devices and let them sync before you delete, and run `list` afterwards to check.
 - `restore` only brings back songs that are in your library. Songs streamed from Apple Music but never added cannot be added by script; they are listed in `<backup>.missing.csv` with an Apple Music search link each, so you can add them back by hand.
 - Smart playlists come back as regular playlists with the tracks they held at backup time.
 - Interrupted? Run the same command again. `delete` skips what is already gone, `restore` skips names that exist.
