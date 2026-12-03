@@ -190,8 +190,14 @@ const restoreOne = (name, ids) =>
 // ---------- UI ----------
 
 const tty = process.stderr.isTTY;
+// Cut to terminal width: a wrapped line leaves its top part behind, since \r only returns to the last row.
+const fit = (s) => {
+  const chars = [...s]; // code points, so emoji in names are not split
+  const max = (process.stderr.columns || 80) - 1;
+  return chars.length > max ? chars.slice(0, max - 1).join('') + '…' : s;
+};
 const progress = (i, n, msg) =>
-  process.stderr.write(tty ? `\r\x1b[K[${i}/${n}] ${msg}` : `[${i}/${n}] ${msg}\n`);
+  process.stderr.write(tty ? `\r\x1b[K${fit(`[${i}/${n}] ${msg}`)}` : `[${i}/${n}] ${msg}\n`);
 const progressDone = () => tty && process.stderr.write('\r\x1b[K');
 
 function loadTracks(playlists) {
