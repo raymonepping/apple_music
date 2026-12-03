@@ -11,6 +11,7 @@ node playlists.mjs list                         # what the filters select; chang
 node playlists.mjs backup                       # CSV of playlists and tracks in backups/
 node playlists.mjs delete                       # show, confirm (type the count), back up, delete
 node playlists.mjs restore backups/<file>.csv   # recreate playlists from a backup
+node playlists.mjs library-dupes                # songs in your library more than once; --out <file.csv> to save
 node playlists.mjs --help
 ```
 
@@ -28,11 +29,13 @@ Always kept: the library (`Music`), folders, `Music Videos` and `Favourite Songs
 
 ## Things to know
 
-- Deleting a playlist never deletes songs from your library.
+- Songs you own (purchased or imported) stay in your library when a playlist is deleted. Apple Music songs that are in your library only through a playlist can leave with it: one run here took a library from 6,713 to 1,801 tracks.
 - With Sync Library on, deletions and restores reach all your devices.
-- `restore` only brings back songs that are in your library. Songs streamed from Apple Music but never added cannot be added by script; they are listed in `<backup>.missing.csv` so you can find them by hand.
+- `restore` only brings back songs that are in your library. Songs streamed from Apple Music but never added cannot be added by script; they are listed in `<backup>.missing.csv` with an Apple Music search link each, so you can add them back by hand.
 - Smart playlists come back as regular playlists with the tracks they held at backup time.
 - Interrupted? Run the same command again. `delete` skips what is already gone, `restore` skips names that exist.
+
+`library-dupes` groups library tracks with the same artist and title and shows album, length and date added, so you can tell real copies from compilation versions. It changes nothing; remove copies in Music.
 
 ## Test
 

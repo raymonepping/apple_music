@@ -13,7 +13,9 @@ Commands
   list                 Show the playlists the filters select (changes nothing)
   backup               Write the selected playlists and their tracks to a CSV
   delete               Back up, confirm, then delete the selected playlists
-  restore <file.csv>   Recreate playlists from a backup CSV
+  restore <file.csv>   Recreate playlists from a backup CSV; songs it cannot add go to <file>.missing.csv
+                       with an Apple Music search link each
+  library-dupes        Report songs that are in your library more than once (changes nothing)
 
 Filters (list, backup, delete)
   --match <glob>       Only playlists whose name matches, e.g. "2015 - *" (repeatable, case-insensitive)
@@ -22,7 +24,8 @@ Filters (list, backup, delete)
   --keep <name>        Never touch this playlist (repeatable)
 
 Options
-  --out <file>         Backup file (default: backups/playlists-<timestamp>.csv)
+  --out <file>         Backup file (default: backups/playlists-<timestamp>.csv);
+                       library-dupes: write the report as CSV instead of printing it
   --no-backup          delete: skip the automatic backup
   --yes                delete: skip the typed confirmation
   -h, --help           Show this help
@@ -38,7 +41,8 @@ const COLUMNS = ['playlist_id', 'playlist', 'smart', 'position', 'track_id', 'ar
 export const globToRegex = (glob) =>
   new RegExp('^' + glob.replace(/[.+^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*').replace(/\?/g, '.') + '$', 'i');
 
-const norm = (s) => s.trim().toLowerCase();
+const norm = (s) => String(s ?? '').trim().toLowerCase();
+const songKey = (artist, title) => `${norm(artist)}\t${norm(title)}`;
 
 // Duplicates = same base name and identical track list (order included). "X 1" counts as "X" only if "X" exists,
 // so "Top 40" and "Top 100" never group.
@@ -52,7 +56,7 @@ export function findDupes(playlists) {
   const dupes = [];
   for (const p of playlists) {
     // artist+title, not track ID: Music's "X 1" copies often point at duplicate library entries of the same songs
-    const key = base(p.name) + '\0' + p.tracks.map((t) => norm(`${t.artist}\t${t.title}`)).join('\n');
+    const key = base(p.name) + '\0' + p.tracks.map((t) => songKey(t.artist, t.title)).join('\n');
     if (first.has(key)) dupes.push({ ...p, dupeOf: first.get(key) });
     else first.set(key, p);
   }
@@ -111,16 +115,35 @@ export function resolveTracks(tracks, lib) {
   const ids = new Set(lib.ids);
   const byName = new Map();
   lib.ids.forEach((id, i) => {
-    const k = norm(`${lib.artists[i]}\t${lib.titles[i]}`);
+    const k = songKey(lib.artists[i], lib.titles[i]);
     if (!byName.has(k)) byName.set(k, id);
   });
   const found = [], missing = [];
   for (const t of tracks) {
-    const id = ids.has(t.id) ? t.id : byName.get(norm(`${t.artist}\t${t.title}`));
+    const id = ids.has(t.id) ? t.id : byName.get(songKey(t.artist, t.title));
     if (id) found.push(id);
     else missing.push(t);
   }
   return { found, missing };
+}
+
+export const searchUrl = (artist, title) =>
+  `https://music.apple.com/search?term=${encodeURIComponent(`${artist} ${title}`.trim())}`;
+
+// Library tracks sharing artist + title (trimmed, case-insensitive). Groups sorted by artist/title, copies oldest first.
+// Live or remastered versions with a different title are not grouped; album and duration help tell real copies apart.
+export function findTrackDupes(lib) {
+  const groups = new Map();
+  lib.ids.forEach((id, i) => {
+    if (!lib.titles[i]?.trim()) return;
+    const k = songKey(lib.artists[i], lib.titles[i]);
+    if (!groups.has(k)) groups.set(k, []);
+    groups.get(k).push({ id, artist: lib.artists[i], title: lib.titles[i], album: lib.albums[i], duration: lib.durations[i], added: lib.added[i] });
+  });
+  return [...groups.entries()]
+    .filter(([, g]) => g.length > 1)
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([, g]) => g.sort((a, b) => String(a.added).localeCompare(String(b.added))));
 }
 
 // ---------- Music (JXA) ----------
@@ -175,7 +198,10 @@ const deleteOne = (id) =>
 const libraryIndex = () =>
   jxa((Music) => {
     const t = Music.libraryPlaylists[0].tracks;
-    return { ids: t.persistentID(), artists: t.artist(), titles: t.name() };
+    return {
+      ids: t.persistentID(), artists: t.artist(), titles: t.name(),
+      albums: t.album(), durations: t.duration(), added: t.dateAdded(), // JSON turns dates into ISO strings
+    };
   });
 
 // Takes library track IDs only: JXA's multi-field whose() fails with "Can't convert types", so matching happens in Node.
@@ -242,6 +268,7 @@ function backup(playlists, out) {
 async function confirm(n) {
   if (!process.stdin.isTTY) throw new Error('no terminal to confirm in; rerun with --yes');
   const rl = createInterface({ input: process.stdin, output: process.stdout });
+  console.log('Apple Music songs that are in your library only through these playlists can leave the library with them.');
   const answer = await rl.question(`Delete ${n} playlist(s)? This cannot be undone. Type ${n} to confirm: `);
   rl.close();
   return answer.trim() === String(n);
@@ -306,11 +333,34 @@ async function main() {
     console.log(`Restored ${made} playlist(s) with ${added} track(s); skipped ${skipped} (name already exists).`);
     if (missing.length) {
       const out = file.replace(/\.csv$/i, '') + '.missing.csv';
-      const rows = [['playlist', 'artist', 'title', 'album'], ...missing.map((t) => [t.playlist, t.artist, t.title, t.album])];
+      const rows = [
+        ['playlist', 'artist', 'title', 'album', 'apple_music_search'],
+        ...missing.map((t) => [t.playlist, t.artist, t.title, t.album, searchUrl(t.artist, t.title)]),
+      ];
       writeFileSync(out, rows.map((r) => r.map(cell).join(',')).join('\n') + '\n');
       console.log(`${missing.length} track(s) are not in your library (streamed, never added); listed in ${out}`);
     }
     if (wanted.some((p) => p.smart)) console.log('Note: smart playlists come back as regular playlists with the tracks they held at backup time.');
+    return;
+  }
+
+  if (cmd === 'library-dupes') {
+    const groups = findTrackDupes(libraryIndex());
+    const extra = groups.reduce((n, g) => n + g.length - 1, 0);
+    const mmss = (s) => `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, '0')}`;
+    if (opts.out) {
+      const rows = [['group', 'artist', 'title', 'album', 'duration', 'added', 'track_id']];
+      groups.forEach((g, i) => g.forEach((t) => rows.push([i + 1, t.artist, t.title, t.album, mmss(t.duration), String(t.added).slice(0, 10), t.id])));
+      mkdirSync(path.dirname(path.resolve(opts.out)), { recursive: true });
+      writeFileSync(path.resolve(opts.out), rows.map((r) => r.map(cell).join(',')).join('\n') + '\n');
+      console.log(`Wrote ${groups.length} group(s) -> ${path.resolve(opts.out)}`);
+    } else {
+      for (const g of groups) {
+        console.log(`${g[0].artist} - ${g[0].title} (${g.length})`);
+        for (const t of g) console.log(`    ${mmss(t.duration).padStart(5)}  added ${String(t.added).slice(0, 10)}  ${t.album || '(no album)'}`);
+      }
+    }
+    console.log(`${groups.length} song(s) in your library more than once, ${extra} extra copies.`);
     return;
   }
 

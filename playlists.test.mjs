@@ -1,7 +1,7 @@
 // Run: node --test
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { globToRegex, findDupes, toCsv, fromCsv, resolveTracks } from './playlists.mjs';
+import { globToRegex, findDupes, toCsv, fromCsv, resolveTracks, searchUrl, findTrackDupes } from './playlists.mjs';
 
 const t = (id, title = id) => ({ id, artist: 'A', title, album: 'B', duration: 200 });
 
@@ -45,4 +45,20 @@ test('resolve: track ID first, then artist + title, else missing', () => {
   const r = resolveTracks([t('L1'), { id: 'gone', artist: 'coldplay', title: 'CLOCKS ' }, { id: 'x', artist: 'Nobody', title: 'Nothing' }], lib);
   assert.deepEqual(r.found, ['L1', 'L2']);
   assert.deepEqual(r.missing.map((m) => m.title), ['Nothing']);
+});
+
+test('search link: artist and title encoded into one query', () => {
+  assert.equal(searchUrl("Guns N' Roses", 'Paradise City & more'), "https://music.apple.com/search?term=Guns%20N'%20Roses%20Paradise%20City%20%26%20more");
+});
+
+test('library dupes: same artist + title grouped, oldest first; singles and blank titles ignored', () => {
+  const lib = {
+    ids: ['a', 'b', 'c', 'd', 'e', 'f'],
+    artists: ['Coldplay', 'coldplay ', 'Coldplay', 'ABBA', '', ''],
+    titles: ['Yellow', 'YELLOW', 'Yellow (Live)', 'SOS', '', ''],
+    albums: ['Parachutes', 'Hits', 'Live 2003', 'Arrival', '', ''],
+    durations: [269, 267, 300, 200, 1, 1],
+    added: ['2019-01-01T00:00:00Z', '2015-05-05T00:00:00Z', '2015-01-01T00:00:00Z', '2010-01-01T00:00:00Z', '2020-01-01', '2020-01-02'],
+  };
+  assert.deepEqual(findTrackDupes(lib).map((g) => g.map((t) => t.id)), [['b', 'a']]);
 });
