@@ -183,6 +183,7 @@ const fetchTracks = (id) =>
     const p = Music.userPlaylists.whose({ persistentID: id });
     if (!p.length) return null;
     const t = p[0].tracks;
+    if (!t.length) return []; // bulk reads on an empty playlist throw "Can't get object" (-1728)
     const ids = t.persistentID(), artist = t.artist(), title = t.name(), album = t.album(), dur = t.duration();
     return ids.map((tid, i) => ({ id: tid, artist: artist[i], title: title[i], album: album[i], duration: Math.round(dur[i]) }));
   }, id);
@@ -229,7 +230,11 @@ const progressDone = () => tty && process.stderr.write('\r\x1b[K');
 function loadTracks(playlists) {
   playlists.forEach((p, i) => {
     progress(i + 1, playlists.length, `reading "${p.name}"`);
-    p.tracks ??= fetchTracks(p.id) ?? [];
+    try {
+      p.tracks ??= fetchTracks(p.id) ?? [];
+    } catch (e) {
+      throw new Error(`reading "${p.name}" failed, nothing deleted: ${e.message}`);
+    }
   });
   progressDone();
 }
