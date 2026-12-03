@@ -199,6 +199,7 @@ const deleteOne = (id) =>
 const libraryIndex = () =>
   jxa((Music) => {
     const t = Music.libraryPlaylists[0].tracks;
+    if (!t.length) return { ids: [], artists: [], titles: [], albums: [], durations: [], added: [] }; // bulk reads on empty throw -1728
     return {
       ids: t.persistentID(), artists: t.artist(), titles: t.name(),
       albums: t.album(), durations: t.duration(), added: t.dateAdded(), // JSON turns dates into ISO strings
