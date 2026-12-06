@@ -1,7 +1,7 @@
 // Run: node --test
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { globToRegex, findDupes, toCsv, fromCsv, resolveTracks, searchUrl, findTrackDupes } from './playlists.mjs';
+import { globToRegex, findDupes, toCsv, fromCsv, resolveTracks, searchUrl, findTrackDupes, toCardsCsv } from './playlists.mjs';
 
 const t = (id, title = id) => ({ id, artist: 'A', title, album: 'B', duration: 200 });
 
@@ -61,4 +61,15 @@ test('library dupes: same artist + title grouped, oldest first; singles and blan
     added: ['2019-01-01T00:00:00Z', '2015-05-05T00:00:00Z', '2015-01-01T00:00:00Z', '2010-01-01T00:00:00Z', '2020-01-01', '2020-01-02'],
   };
   assert.deepEqual(findTrackDupes(lib).map((g) => g.map((t) => t.id)), [['b', 'a']]);
+});
+
+test('cards csv: artist,song,album,year; repeats and blank titles dropped; unknown year blank; commas quoted', () => {
+  const r = toCardsCsv([
+    { artist: 'Mariah Carey', title: 'All I Want for Christmas Is You', album: 'Merry Christmas', year: 1994 },
+    { artist: 'mariah carey ', title: 'ALL I WANT FOR CHRISTMAS IS YOU', album: 'Hits', year: 2010 },
+    { artist: 'Wham!', title: 'Last Christmas', album: 'Last Christmas, Pudding Mix', year: 0 },
+    { artist: 'X', title: ' ', album: '', year: 0 },
+  ]);
+  assert.equal(r.songs, 2);
+  assert.equal(r.csv, 'artist,song,album,year\nMariah Carey,All I Want for Christmas Is You,Merry Christmas,1994\nWham!,Last Christmas,"Last Christmas, Pudding Mix",\n');
 });

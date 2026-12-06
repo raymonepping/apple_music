@@ -16,8 +16,10 @@ Commands
   restore <file.csv>   Recreate playlists from a backup CSV; songs it cannot add go to <file>.missing.csv
                        with an Apple Music search link each
   library-dupes        Report songs that are in your library more than once (changes nothing)
+  export               Write each selected playlist to <out>/<playlist>.csv (artist,song,album,year),
+                       the input for generate_cards.js
 
-Filters (list, backup, delete)
+Filters (list, backup, delete, export)
   --match <glob>       Only playlists whose name matches, e.g. "2015 - *" (repeatable, case-insensitive)
   --dupes-only         Only exact duplicates: same name (or "name 1") and the same songs in the same order;
                        the first copy is kept
@@ -25,7 +27,8 @@ Filters (list, backup, delete)
 
 Options
   --out <file>         Backup file (default: backups/playlists-<timestamp>.csv);
-                       library-dupes: write the report as CSV instead of printing it
+                       library-dupes: write the report as CSV instead of printing it;
+                       export: the folder to write to (default: output/)
   --no-backup          delete: skip the automatic backup
   --yes                delete: skip the typed confirmation
   -h, --help           Show this help
@@ -75,6 +78,19 @@ export function toCsv(playlists) {
     p.tracks.forEach((t, i) => rows.push([p.id, p.name, p.smart, i + 1, t.id, t.artist, t.title, t.album, t.duration]));
   }
   return rows.map((r) => r.map(cell).join(',')).join('\n') + '\n';
+}
+
+// Playlist tracks -> generate_cards.js input. Repeats (same artist + title) are dropped: the card generator rejects them.
+export function toCardsCsv(tracks) {
+  const seen = new Set();
+  const rows = [['artist', 'song', 'album', 'year']];
+  for (const t of tracks) {
+    const k = songKey(t.artist, t.title);
+    if (!norm(t.title) || seen.has(k)) continue;
+    seen.add(k);
+    rows.push([t.artist, t.title, t.album, t.year || '']); // Music reports an unknown year as 0
+  }
+  return { csv: rows.map((r) => r.map(cell).join(',')).join('\n') + '\n', songs: rows.length - 1 };
 }
 
 export function parseCsv(text) {
@@ -184,8 +200,8 @@ const fetchTracks = (id) =>
     if (!p.length) return null;
     const t = p[0].tracks;
     if (!t.length) return []; // bulk reads on an empty playlist throw "Can't get object" (-1728)
-    const ids = t.persistentID(), artist = t.artist(), title = t.name(), album = t.album(), dur = t.duration();
-    return ids.map((tid, i) => ({ id: tid, artist: artist[i], title: title[i], album: album[i], duration: Math.round(dur[i]) }));
+    const ids = t.persistentID(), artist = t.artist(), title = t.name(), album = t.album(), dur = t.duration(), year = t.year();
+    return ids.map((tid, i) => ({ id: tid, artist: artist[i], title: title[i], album: album[i], duration: Math.round(dur[i]), year: year[i] }));
   }, id);
 
 const deleteOne = (id) =>
@@ -300,6 +316,27 @@ async function main() {
   if (cmd === 'backup') {
     const picked = select(opts);
     return picked.length ? backup(picked, opts.out) : console.log('Nothing selected.');
+  }
+
+  if (cmd === 'export') {
+    const picked = select(opts);
+    if (!picked.length) return console.log('Nothing selected.');
+    loadTracks(picked);
+    const dir = path.resolve(opts.out ?? path.join(HERE, 'output'));
+    mkdirSync(dir, { recursive: true });
+    const used = new Set();
+    for (const p of picked) {
+      const safe = p.name.replace(/[/\\:*?"<>|]/g, '_').trim() || 'playlist';
+      let name = safe;
+      for (let n = 2; used.has(name.toLowerCase()); n++) name = `${safe} (${n})`; // two playlists with one name
+      used.add(name.toLowerCase());
+      const file = path.join(dir, `${name}.csv`);
+      const { csv, songs } = toCardsCsv(p.tracks);
+      writeFileSync(file, csv);
+      const dropped = p.tracks.length - songs;
+      console.log(`  ${p.name}: ${songs} song(s)${dropped ? `, ${dropped} repeat(s) dropped` : ''} -> ${file}`);
+    }
+    return console.log(`Exported ${picked.length} playlist(s).`);
   }
 
   if (cmd === 'delete') {

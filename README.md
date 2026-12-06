@@ -14,10 +14,11 @@ node playlists.mjs backup                       # CSV of playlists and tracks in
 node playlists.mjs delete                       # show, confirm (type the count), back up, delete
 node playlists.mjs restore backups/<file>.csv   # recreate playlists from a backup
 node playlists.mjs library-dupes                # songs in your library more than once; --out <file.csv> to save
+node playlists.mjs export --match christmas_100 # output/christmas_100.csv, input for generate_cards.js; --out <dir>
 node playlists.mjs --help
 ```
 
-Filters for `list`, `backup` and `delete`:
+Filters for `list`, `backup`, `delete` and `export`:
 
 | Option | Selects |
 |---|---|
