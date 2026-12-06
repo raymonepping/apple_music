@@ -80,16 +80,10 @@ export function toCsv(playlists) {
   return rows.map((r) => r.map(cell).join(',')).join('\n') + '\n';
 }
 
-// Playlist tracks -> generate_cards.js input. Repeats (same artist + title) are dropped: the card generator rejects them.
+// Playlist tracks -> generate_cards.js input. Repeats stay in: generate_cards.js skips them with a warning.
 export function toCardsCsv(tracks) {
-  const seen = new Set();
   const rows = [['artist', 'song', 'album', 'year']];
-  for (const t of tracks) {
-    const k = songKey(t.artist, t.title);
-    if (!norm(t.title) || seen.has(k)) continue;
-    seen.add(k);
-    rows.push([t.artist, t.title, t.album, t.year || '']); // Music reports an unknown year as 0
-  }
+  for (const t of tracks) if (norm(t.title)) rows.push([t.artist, t.title, t.album, t.year || '']); // unknown year is 0
   return { csv: rows.map((r) => r.map(cell).join(',')).join('\n') + '\n', songs: rows.length - 1 };
 }
 
@@ -256,7 +250,7 @@ function loadTracks(playlists) {
   progressDone();
 }
 
-function select(opts) {
+export function select(opts) {
   const keep = new Set([...KEEP, ...opts.keep]);
   const globs = opts.match.map(globToRegex);
   let picked = listMeta().filter(
@@ -285,6 +279,24 @@ function backup(playlists, out) {
   const tracks = playlists.reduce((n, p) => n + p.tracks.length, 0);
   console.log(`Backed up ${playlists.length} playlist(s), ${tracks} track entries -> ${file}`);
   return file;
+}
+
+// Each playlist -> <dir>/<name>.csv (default output/), the input for generate_cards.js. Also used by ui.mjs.
+export function exportPlaylists(playlists, dir = path.join(HERE, 'output')) {
+  loadTracks(playlists);
+  dir = path.resolve(dir);
+  mkdirSync(dir, { recursive: true });
+  const used = new Set();
+  return playlists.map((p) => {
+    const safe = p.name.replace(/[/\\:*?"<>|]/g, '_').trim() || 'playlist';
+    let name = safe;
+    for (let n = 2; used.has(name.toLowerCase()); n++) name = `${safe} (${n})`; // two playlists with one name
+    used.add(name.toLowerCase());
+    const file = path.join(dir, `${name}.csv`);
+    const { csv, songs } = toCardsCsv(p.tracks);
+    writeFileSync(file, csv);
+    return { name: p.name, songs, file };
+  });
 }
 
 async function confirm(n) {
@@ -321,21 +333,7 @@ async function main() {
   if (cmd === 'export') {
     const picked = select(opts);
     if (!picked.length) return console.log('Nothing selected.');
-    loadTracks(picked);
-    const dir = path.resolve(opts.out ?? path.join(HERE, 'output'));
-    mkdirSync(dir, { recursive: true });
-    const used = new Set();
-    for (const p of picked) {
-      const safe = p.name.replace(/[/\\:*?"<>|]/g, '_').trim() || 'playlist';
-      let name = safe;
-      for (let n = 2; used.has(name.toLowerCase()); n++) name = `${safe} (${n})`; // two playlists with one name
-      used.add(name.toLowerCase());
-      const file = path.join(dir, `${name}.csv`);
-      const { csv, songs } = toCardsCsv(p.tracks);
-      writeFileSync(file, csv);
-      const dropped = p.tracks.length - songs;
-      console.log(`  ${p.name}: ${songs} song(s)${dropped ? `, ${dropped} repeat(s) dropped` : ''} -> ${file}`);
-    }
+    for (const r of exportPlaylists(picked, opts.out)) console.log(`  ${r.name}: ${r.songs} song(s) -> ${r.file}`);
     return console.log(`Exported ${picked.length} playlist(s).`);
   }
 

@@ -32,6 +32,21 @@ Always kept: the library (`Music`), folders, `Music Videos` and `Favourite Songs
 
 `library-dupes` groups library tracks with the same artist and title and shows album, length and date added, so you can tell real copies from compilation versions. It changes nothing; remove copies in Music.
 
+## Music bingo
+
+```bash
+node ui.mjs        # http://127.0.0.1:4321: playlists, make cards, view and print, check bingo
+```
+
+Or from the terminal:
+
+```bash
+node playlists.mjs export --match christmas_100
+node generate_cards.js --input output/christmas_100.csv --output output/Christmas.csv --number 12 --grid 5x5
+```
+
+`generate_cards.js` writes one CSV per card plus `<name>_key.csv` (card to song numbers) to check a claimed bingo. `--seed <text>` gives the same cards again; the other options are listed at the top of `generate_cards.js`. The UI runs on this Mac only, writes only to `output/`, and will not replace a card set unless you tick Replace.
+
 ## Things to know
 
 - Songs you own (purchased or imported) stay in your library when a playlist is deleted. Apple Music songs that are in your library only through a playlist can leave with it: one run here took a library from 6,713 to 1,801 tracks.

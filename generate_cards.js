@@ -9,8 +9,9 @@
  *   --seed <text>        Reproducible output (same seed + same input = same cards)
  *   --max-overlap <n>    Max songs any two cards may share (default: auto)
  *   --format <pattern>   Cell text, fields: {artist} {song} {album} {year} {id}
- *                        (default: "{artist} - {song}")
- *   --clean-titles       Drop " - Remastered", " - 1954 Version", "(feat. ...)" etc.
+ *                        (default: "{artist} - {song}"); \n is a line break in the cell
+ *   --clean-titles       Drop " - Remastered", "(2003 Remaster)", "(Deluxe Edition)", "(feat. ...)" etc.
+ *                        from songs and albums
  *   --one-version [mode] Keep one version per title: first (default), oldest, newest
  *   --allow-versions     Allow two versions of one title on the same card (off by default)
  *   --show-versions      List the titles that exist in more than one version
@@ -54,6 +55,7 @@ function fail(msg) {
 function parseCsv(text) {
   const rows = [];
   let row = [], field = '', inQuotes = false;
+  let line = 1, rowLine = 1; // file line where each row starts, for error messages
   text = text.replace(/^﻿/, '');
   // One delimiter per file, taken from the header: a ";" inside a comma CSV title stays text
   const firstLine = text.split(/\r?\n/, 1)[0];
@@ -63,17 +65,20 @@ function parseCsv(text) {
     if (inQuotes) {
       if (c === '"' && text[i + 1] === '"') { field += '"'; i++; }
       else if (c === '"') inQuotes = false;
-      else field += c;
+      else { field += c; if (c === '\n') line++; }
     } else if (c === '"') inQuotes = true;
     else if (c === delim) { row.push(field); field = ''; }
     else if (c === '\n' || c === '\r') {
       if (c === '\r' && text[i + 1] === '\n') i++;
       row.push(field); field = '';
+      row.line = rowLine;
       if (row.some(f => f.trim() !== '')) rows.push(row);
       row = [];
+      rowLine = ++line;
     } else field += c;
   }
   row.push(field);
+  row.line = rowLine;
   if (row.some(f => f.trim() !== '')) rows.push(row);
   return rows;
 }
@@ -89,14 +94,19 @@ function csvCell(v) {
  *  - " - Remastered 2010", " - 1954 Version", " - Live at ...", " - Stereo"
  *    (Spotify puts version info after " - ")
  *  - "(feat. X)", "(with X)", "(From X Soundtrack)"
- * Keeps title parentheses such as "(Baby Please Come Home)".
+ *  - release noise in brackets: "(2003 Remaster)", "(Deluxe Edition)", "[1996 Remaster]", "(Single Mix)", "(Live)"
+ * Keeps title parentheses such as "(Baby Please Come Home)". Used for albums too.
  */
+const RELEASE_NOISE = /\b(remaster(ed)?|version|edition|deluxe|bonus|anniversary|expanded|mix|remix(es)?|edit|single|mono|stereo|live|demo|session|record(ed|ing)|soundtrack)\b/i;
 function cleanTitle(title) {
-  return title
-    .replace(/\s+-\s+.*$/, '')
+  // Brackets before " - ": "Paranoid (2012 - Remaster)" must not become "Paranoid (2012"
+  const cleaned = title
     .replace(/\s*[([](feat\.?|ft\.?|featuring|with|from)\s[^)\]]*[)\]]/gi, '')
+    .replace(/\s*[([][^)\]]*[)\]]/g, (group) => (RELEASE_NOISE.test(group) ? '' : group))
+    .replace(/\s+-\s+.*$/, '')
     .replace(/\s{2,}/g, ' ')
     .trim();
+  return cleaned || title.trim(); // "(Live)" alone stays as it is
 }
 
 // ---------- Seeded RNG (mulberry32) ----------
@@ -224,6 +234,9 @@ function pickOneVersion(songs, mode) {
 // ---------- Main ----------
 function main() {
   const args = parseArgs(process.argv.slice(2));
+  for (const k of ['input', 'output', 'number', 'grid', 'format', 'seed', 'max-overlap']) {
+    if (args[k] === true) fail(`--${k} needs a value`);
+  }
   const input = typeof args.input === 'string' ? args.input : fail('--input <file.csv> is required');
   const output = typeof args.output === 'string' ? args.output : fail('--output <file.csv> is required');
   const cardCount = Number(args.number ?? 12);
@@ -231,7 +244,7 @@ function main() {
   const gridMatch = String(args.grid || '5x5').toLowerCase().match(/^([1-9]\d*)x([1-9]\d*)$/);
   if (!gridMatch) fail('--grid must look like 5x5');
   const rows = +gridMatch[1], cols = +gridMatch[2], cells = rows * cols;
-  const format = args.format || '{artist} - {song}';
+  const format = (args.format || '{artist} - {song}').replace(/\\n/g, '\n'); // typed "\n" = line break in the cell
   const seed = args.seed || String(Date.now());
 
   if (!fs.existsSync(input)) fail(`input file not found: ${input}`);
@@ -249,24 +262,27 @@ function main() {
 
   let songs = data.slice(1).map((r, i) => {
     const raw = (r[col('song')] || '').trim();
+    const album = col('album') >= 0 ? (r[col('album')] || '').trim() : '';
     return {
-      id: i + 1, // row number in the input list (stable across filters)
+      id: i + 1, // song number in the input list (stable across filters)
+      line: r.line,
       artist: (r[col('artist')] || '').trim(),
       song: clean ? cleanTitle(raw) : raw,
-      album: col('album') >= 0 ? (r[col('album')] || '').trim() : '',
+      album: clean ? cleanTitle(album) : album,
       year: col('year') >= 0 ? (r[col('year')] || '').trim() : '',
       key: titleKey(raw),
     };
   });
 
-  // Exact duplicate check (same artist + same title)
+  // Same artist + same title ("X - Remastered" next to "X" too): keep the first, so a played song matches one key id
   const seen = new Map();
-  for (const s of songs) {
-    if (!s.key) fail(`input row ${s.id} has no song title`);
+  songs = songs.filter(s => {
+    if (!s.key) fail(`input line ${s.line} has no song title`);
     const k = `${s.artist.toLowerCase()}|${s.key}`;
-    if (seen.has(k)) fail(`duplicate song on input rows ${seen.get(k)} and ${s.id}: ${s.artist} - ${s.song}`);
-    seen.set(k, s.id);
-  }
+    if (!seen.has(k)) { seen.set(k, s.line); return true; }
+    console.warn(`Skipped duplicate on input line ${s.line} (same as line ${seen.get(k)}): ${s.artist} - ${s.song}`);
+    return false;
+  });
 
   // Title groups (versions of the same song share a group)
   const groupIds = new Map();
@@ -278,7 +294,7 @@ function main() {
   if (oneVersion) songs = pickOneVersion(songs, oneVersion);
   const titleCount = new Set(songs.map(s => s.group)).size;
   if ((allowVersions ? songs.length : titleCount) < cells) {
-    fail(`need at least ${cells} different titles for a ${rows}x${cols} grid, got ${titleCount}`);
+    fail(`need at least ${cells} different ${allowVersions ? 'songs' : 'titles'} for a ${rows}x${cols} grid, got ${allowVersions ? songs.length : titleCount}`);
   }
 
   // Auto overlap limit (counted in titles): expected overlap of two random cards, plus headroom
@@ -320,6 +336,11 @@ function main() {
     keyLines.push(`${cardNo},` + ids.map(id => songs[id].id).join(','));
   });
   fs.writeFileSync(path.join(outDir, `${base}_key.csv`), keyLines.join('\n') + '\n');
+  // Warn, never delete: cards from an earlier, bigger run are not in this key
+  const written = new Set(cards.map((_, n) => `${base}_${String(n + 1).padStart(pad, '0')}.csv`));
+  const stale = fs.readdirSync(outDir).filter(f =>
+    f.startsWith(`${base}_`) && /^\d+\.csv$/.test(f.slice(base.length + 1)) && !written.has(f));
+  if (stale.length) console.warn(`Warning: not in this key, from an earlier run: ${stale.join(', ')}`);
 
   // Report + self-check
   const titleSets = cards.map(ids => new Set(ids.map(id => songs[id].group)));

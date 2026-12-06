@@ -63,10 +63,9 @@ test('library dupes: same artist + title grouped, oldest first; singles and blan
   assert.deepEqual(findTrackDupes(lib).map((g) => g.map((t) => t.id)), [['b', 'a']]);
 });
 
-test('cards csv: artist,song,album,year; repeats and blank titles dropped; unknown year blank; commas quoted', () => {
+test('cards csv: artist,song,album,year; blank titles dropped; unknown year blank; commas quoted', () => {
   const r = toCardsCsv([
     { artist: 'Mariah Carey', title: 'All I Want for Christmas Is You', album: 'Merry Christmas', year: 1994 },
-    { artist: 'mariah carey ', title: 'ALL I WANT FOR CHRISTMAS IS YOU', album: 'Hits', year: 2010 },
     { artist: 'Wham!', title: 'Last Christmas', album: 'Last Christmas, Pudding Mix', year: 0 },
     { artist: 'X', title: ' ', album: '', year: 0 },
   ]);

@@ -1,0 +1,84 @@
+// Run: node --test
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { mkdtempSync, writeFileSync, readFileSync, existsSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { parseCsv } from './playlists.mjs';
+
+const SCRIPT = path.join(path.dirname(fileURLToPath(import.meta.url)), 'generate_cards.js');
+
+// Runs the CLI in a fresh temp dir with a song list; returns { code, out, err, dir }
+function run(lines, ...args) {
+  const dir = mkdtempSync(path.join(tmpdir(), 'cards-'));
+  writeFileSync(path.join(dir, 'in.csv'), lines.join('\n'));
+  const r = spawnSync(process.execPath, [SCRIPT, '--input', path.join(dir, 'in.csv'), '--output', path.join(dir, 'x.csv'), ...args], { encoding: 'utf8' });
+  return { code: r.status, out: r.stdout, err: r.stderr, dir };
+}
+
+const songs = (n) => ['artist,song', ...Array.from({ length: n }, (_, i) => `Artist ${i},Song ${i}`)];
+
+test('cards: unique songs per card, versions never share a card, overlap within the printed limit, balanced use', () => {
+  // 38 titles + 2 extra versions of "Song 0": versions count as one title
+  const r = run([...songs(38), 'Other,Song 0', 'Third,Song 0 - Remastered'], '--number', '12', '--seed', 'test');
+  assert.equal(r.code, 0, r.err);
+  const limit = +r.out.match(/limit (\d+)/)[1];
+  const key = readFileSync(path.join(r.dir, 'x_key.csv'), 'utf8').trim().split('\n').slice(1).map((l) => l.split(',').slice(1).map(Number));
+  assert.equal(key.length, 12);
+  const title = (id) => (id === 39 || id === 40 ? 1 : id); // ids 39 and 40 are versions of song id 1
+  const titleSets = key.map((ids) => new Set(ids.map(title)));
+  titleSets.forEach((t) => assert.equal(t.size, 25));
+  for (let i = 0; i < 12; i++) for (let j = i + 1; j < 12; j++) {
+    assert.ok([...titleSets[i]].filter((t) => titleSets[j].has(t)).length <= limit);
+  }
+  // Balance among single-version songs (3 versions share one slot per card, so they sit lower by design)
+  const use = new Map();
+  key.flat().filter((id) => title(id) !== 1).forEach((id) => use.set(id, (use.get(id) || 0) + 1));
+  assert.ok(Math.max(...use.values()) - Math.min(...use.values()) <= 1);
+  assert.ok(existsSync(path.join(r.dir, 'x_12.csv')) && !existsSync(path.join(r.dir, 'x_13.csv')));
+});
+
+test('cards: duplicate skipped with its file line; option without value refused', () => {
+  const dup = run([...songs(30), 'Artist 3,Song 3 - Remastered'], '--number', '2', '--seed', 's');
+  assert.equal(dup.code, 0, dup.err);
+  assert.match(dup.err, /Skipped duplicate on input line 32 \(same as line 5\)/);
+  const bad = run(songs(30), '--number', '--grid', '5x5');
+  assert.equal(bad.code, 1);
+  assert.match(bad.err, /--number needs a value/);
+});
+
+test('cards: --clean-titles drops release noise from songs and albums, keeps real title parentheses', () => {
+  const rows = [
+    ['The Police', 'Every Little Thing She Does Is Magic (Remastered 2003)', 'Ghost in the Machine (Remastered)'],
+    ['Nickelback', 'Follow You Home (2020 Remaster)', 'All The Right Reasons (15th Anniversary Expanded Edition)'],
+    ['Bronski Beat', 'I Feel Love', 'The Age of Consent (Bonus Tracks) [1996 Remaster]'],
+    ['Duran Duran', 'The Reflex (Single Mix)', 'Seven and the Ragged Tiger (Deluxe Edition)'],
+    ['Darlene Love', 'Christmas (Baby Please Come Home)', 'A Christmas Gift for You - Single'],
+    ['John Lennon', 'Happy Xmas (War Is Over)', 'Gimme Some Truth (Live)'],
+    ['Editors', 'Eat Raw Meat = Blood Drool', "Three Dollar Bill, Y'all"],
+    ['Black Sabbath', 'Paranoid (2012 - Remaster)', 'Paranoid'],
+  ];
+  const r = run(['artist,song,album', ...rows.map((x) => x.map((v) => `"${v}"`).join(','))],
+    '--grid', '1x8', '--number', '1', '--seed', 'c', '--clean-titles', '--format', '{song} | {album}');
+  assert.equal(r.code, 0, r.err);
+  const cells = new Set(parseCsv(readFileSync(path.join(r.dir, 'x_01.csv'), 'utf8'))[0]);
+  assert.deepEqual(cells, new Set([
+    'Every Little Thing She Does Is Magic | Ghost in the Machine',
+    'Follow You Home | All The Right Reasons',
+    'I Feel Love | The Age of Consent',
+    'The Reflex | Seven and the Ragged Tiger',
+    'Christmas (Baby Please Come Home) | A Christmas Gift for You',
+    'Happy Xmas (War Is Over) | Gimme Some Truth',
+    'Eat Raw Meat = Blood Drool | Three Dollar Bill, Y\'all',
+    'Paranoid | Paranoid',
+  ]));
+});
+
+test('cards: "\\n" in --format is a line break inside the cell', () => {
+  const r = run(['artist,song,album,year', "Chef'Special,In Your Arms,Passing Through,2014"],
+    '--grid', '1x1', '--number', '1', '--format', '{artist}\\n-\\n{song}\\n-\\n{album}\\n-\\n{year}');
+  assert.equal(r.code, 0, r.err);
+  assert.deepEqual(parseCsv(readFileSync(path.join(r.dir, 'x_01.csv'), 'utf8'))[0], ["Chef'Special\n-\nIn Your Arms\n-\nPassing Through\n-\n2014"]);
+});

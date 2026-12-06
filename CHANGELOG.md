@@ -8,6 +8,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- `export` command: a playlist as `output/<playlist>.csv` for the card generator.
+- `generate_cards.js`: music bingo cards with balanced songs and limited overlap between cards.
+- `ui.mjs`: local web page to export, generate, view and print cards.
 ### Changed
 ### Deprecated
 ### Removed
