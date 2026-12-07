@@ -8,6 +8,7 @@ import { promisify } from 'node:util';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import { select, exportPlaylists, parseCsv } from './playlists.mjs';
+import { odds } from './odds.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const OUT = path.join(HERE, 'output');
@@ -30,6 +31,12 @@ function readList(file) {
   return rows.map((r) => ({ artist: at(r, 'artist'), song: at(r, 'song'), album: at(r, 'album'), year: at(r, 'year') }));
 }
 
+// The key file says which cards belong to the set, so leftovers from an earlier run are not shown
+function readCards(set) {
+  const [, ...rows] = parseCsv(readFileSync(inOut(`${set}_key.csv`), 'utf8')).filter((r) => r.join('').trim());
+  return rows.map(([no]) => ({ no, grid: parseCsv(readFileSync(inOut(`${set}_${no}.csv`), 'utf8')).filter((r) => r.join('').trim()) }));
+}
+
 const api = {
   'GET /api/playlists': () => select(ALL).map(({ id, name, smart }) => ({ id, name, smart })),
 
@@ -49,10 +56,12 @@ const api = {
 
   'GET /api/sets': () => csvFiles().filter((f) => f.endsWith('_key.csv')).map((f) => f.slice(0, -'_key.csv'.length)),
 
-  // The key file says which cards belong to the set, so leftovers from an earlier run are not shown
-  'GET /api/cards': ({ set }) => {
-    const [, ...rows] = parseCsv(readFileSync(inOut(`${set}_key.csv`), 'utf8')).filter((r) => r.join('').trim());
-    return { cards: rows.map(([no]) => ({ no, grid: parseCsv(readFileSync(inOut(`${set}_${no}.csv`), 'utf8')).filter((r) => r.join('').trim()) })) };
+  'GET /api/cards': ({ set }) => ({ cards: readCards(set) }),
+
+  // 20,000 simulated games, seeded by the set name: the same set always shows the same numbers
+  'GET /api/odds': ({ set }) => {
+    const cards = readCards(set);
+    return { nos: cards.map((c) => c.no), ...odds(cards.map((c) => c.grid), { runs: 20000, seed: set }) };
   },
 
   'POST /api/generate': async (b) => {

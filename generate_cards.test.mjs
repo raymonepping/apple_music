@@ -59,9 +59,11 @@ test('cards: --clean-titles drops release noise from songs and albums, keeps rea
     ['John Lennon', 'Happy Xmas (War Is Over)', 'Gimme Some Truth (Live)'],
     ['Editors', 'Eat Raw Meat = Blood Drool', "Three Dollar Bill, Y'all"],
     ['Black Sabbath', 'Paranoid (2012 - Remaster)', 'Paranoid'],
+    ['Bronski Beat', 'Why ?', 'The Age of Consent (Bonus Tracks) [1996 Remaster]'],
+    ['Bryan Adams', 'Run To You', 'Reckless (30th Anniversary) [Deluxe Edition]'],
   ];
   const r = run(['artist,song,album', ...rows.map((x) => x.map((v) => `"${v}"`).join(','))],
-    '--grid', '1x8', '--number', '1', '--seed', 'c', '--clean-titles', '--format', '{song} | {album}');
+    '--grid', '1x10', '--number', '1', '--seed', 'c', '--clean-titles', '--format', '{song} | {album}');
   assert.equal(r.code, 0, r.err);
   const cells = new Set(parseCsv(readFileSync(path.join(r.dir, 'x_01.csv'), 'utf8'))[0]);
   assert.deepEqual(cells, new Set([
@@ -73,6 +75,8 @@ test('cards: --clean-titles drops release noise from songs and albums, keeps rea
     'Happy Xmas (War Is Over) | Gimme Some Truth',
     'Eat Raw Meat = Blood Drool | Three Dollar Bill, Y\'all',
     'Paranoid | Paranoid',
+    'Why? | The Age of Consent',
+    'Run To You | Reckless',
   ]));
 });
 

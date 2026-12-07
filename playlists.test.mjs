@@ -72,3 +72,9 @@ test('cards csv: artist,song,album,year; blank titles dropped; unknown year blan
   assert.equal(r.songs, 2);
   assert.equal(r.csv, 'artist,song,album,year\nMariah Carey,All I Want for Christmas Is You,Merry Christmas,1994\nWham!,Last Christmas,"Last Christmas, Pudding Mix",\n');
 });
+
+test('cards csv: titles cleaned by default, --raw keeps them', () => {
+  const alanis = [{ artist: 'Alanis Morissette', title: 'Ironic (2015 Remastered)', album: 'Jagged Little Pill (Deluxe Edition)', year: 1995 }];
+  assert.match(toCardsCsv(alanis).csv, /\nAlanis Morissette,Ironic,Jagged Little Pill,1995\n$/);
+  assert.match(toCardsCsv(alanis, { clean: false }).csv, /,Ironic \(2015 Remastered\),Jagged Little Pill \(Deluxe Edition\),/);
+});

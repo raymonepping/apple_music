@@ -104,6 +104,7 @@ function cleanTitle(title) {
     .replace(/\s*[([](feat\.?|ft\.?|featuring|with|from)\s[^)\]]*[)\]]/gi, '')
     .replace(/\s*[([][^)\]]*[)\]]/g, (group) => (RELEASE_NOISE.test(group) ? '' : group))
     .replace(/\s+-\s+.*$/, '')
+    .replace(/\s+([?!])/g, '$1') // "Why ?" -> "Why?"
     .replace(/\s{2,}/g, ' ')
     .trim();
   return cleaned || title.trim(); // "(Live)" alone stays as it is
@@ -366,4 +367,6 @@ function main() {
   console.log(`Files: ${base}_01.csv .. ${base}_${String(cardCount).padStart(pad, '0')}.csv + ${base}_key.csv`);
 }
 
-main();
+// Run as a CLI; playlists.mjs imports cleanTitle for export
+if (require.main === module) main();
+module.exports = { cleanTitle, makeRng, shuffle };

@@ -15,6 +15,7 @@ node playlists.mjs delete                       # show, confirm (type the count)
 node playlists.mjs restore backups/<file>.csv   # recreate playlists from a backup
 node playlists.mjs library-dupes                # songs in your library more than once; --out <file.csv> to save
 node playlists.mjs export --match christmas_100 # output/christmas_100.csv, input for generate_cards.js; --out <dir>
+                                                # titles cleaned ("(2015 Remastered)", "(Deluxe Edition)"); --raw keeps them
 node playlists.mjs --help
 ```
 
@@ -35,7 +36,7 @@ Always kept: the library (`Music`), folders, `Music Videos` and `Favourite Songs
 ## Music bingo
 
 ```bash
-node ui.mjs        # http://127.0.0.1:4321: playlists, make cards, view and print, check bingo
+node ui.mjs        # http://127.0.0.1:4321: playlists, make cards, view and print, odds, check bingo
 ```
 
 Or from the terminal:
@@ -45,7 +46,7 @@ node playlists.mjs export --match christmas_100
 node generate_cards.js --input output/christmas_100.csv --output output/Christmas.csv --number 12 --grid 5x5
 ```
 
-`generate_cards.js` writes one CSV per card plus `<name>_key.csv` (card to song numbers) to check a claimed bingo. `--seed <text>` gives the same cards again; the other options are listed at the top of `generate_cards.js`. The UI runs on this Mac only, writes only to `output/`, and will not replace a card set unless you tick Replace.
+`generate_cards.js` writes one CSV per card plus `<name>_key.csv` (card to song numbers) to check a claimed bingo. `--seed <text>` gives the same cards again; the other options are listed at the top of `generate_cards.js`. The Odds page plays the set 20,000 times in random order (`odds.mjs`): when the first line and the first full card fall, how often two cards tie, and whether every card has a fair chance. The UI runs on this Mac only, writes only to `output/`, and will not replace a card set unless you tick Replace.
 
 ## Things to know
 

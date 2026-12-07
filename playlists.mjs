@@ -6,6 +6,7 @@ import { createInterface } from 'node:readline/promises';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import path from 'node:path';
+import { cleanTitle } from './generate_cards.js';
 
 const HELP = `Usage: node playlists.mjs <command> [options]
 
@@ -17,7 +18,8 @@ Commands
                        with an Apple Music search link each
   library-dupes        Report songs that are in your library more than once (changes nothing)
   export               Write each selected playlist to <out>/<playlist>.csv (artist,song,album,year),
-                       the input for generate_cards.js
+                       the input for generate_cards.js; songs and albums lose "(2015 Remastered)",
+                       "(Deluxe Edition)", "(feat. ...)" and the like unless you add --raw
 
 Filters (list, backup, delete, export)
   --match <glob>       Only playlists whose name matches, e.g. "2015 - *" (repeatable, case-insensitive)
@@ -30,6 +32,7 @@ Options
                        library-dupes: write the report as CSV instead of printing it;
                        export: the folder to write to (default: output/)
   --no-backup          delete: skip the automatic backup
+  --raw                export: keep Music's titles as they are (no cleaning)
   --yes                delete: skip the typed confirmation
   -h, --help           Show this help
 
@@ -81,9 +84,11 @@ export function toCsv(playlists) {
 }
 
 // Playlist tracks -> generate_cards.js input. Repeats stay in: generate_cards.js skips them with a warning.
-export function toCardsCsv(tracks) {
+// clean: songs and albums go through generate_cards.js's cleanTitle, so the CSV reads like the cards
+export function toCardsCsv(tracks, { clean = true } = {}) {
+  const tidy = (s) => (clean && s ? cleanTitle(s) : s);
   const rows = [['artist', 'song', 'album', 'year']];
-  for (const t of tracks) if (norm(t.title)) rows.push([t.artist, t.title, t.album, t.year || '']); // unknown year is 0
+  for (const t of tracks) if (norm(t.title)) rows.push([t.artist, tidy(t.title), tidy(t.album), t.year || '']); // unknown year is 0
   return { csv: rows.map((r) => r.map(cell).join(',')).join('\n') + '\n', songs: rows.length - 1 };
 }
 
@@ -282,7 +287,7 @@ function backup(playlists, out) {
 }
 
 // Each playlist -> <dir>/<name>.csv (default output/), the input for generate_cards.js. Also used by ui.mjs.
-export function exportPlaylists(playlists, dir = path.join(HERE, 'output')) {
+export function exportPlaylists(playlists, dir = path.join(HERE, 'output'), { raw = false } = {}) {
   loadTracks(playlists);
   dir = path.resolve(dir);
   mkdirSync(dir, { recursive: true });
@@ -293,7 +298,7 @@ export function exportPlaylists(playlists, dir = path.join(HERE, 'output')) {
     for (let n = 2; used.has(name.toLowerCase()); n++) name = `${safe} (${n})`; // two playlists with one name
     used.add(name.toLowerCase());
     const file = path.join(dir, `${name}.csv`);
-    const { csv, songs } = toCardsCsv(p.tracks);
+    const { csv, songs } = toCardsCsv(p.tracks, { clean: !raw });
     writeFileSync(file, csv);
     return { name: p.name, songs, file };
   });
@@ -315,6 +320,7 @@ async function main() {
       match: { type: 'string', multiple: true, default: [] },
       keep: { type: 'string', multiple: true, default: [] },
       'dupes-only': { type: 'boolean', default: false },
+      raw: { type: 'boolean', default: false },
       out: { type: 'string' },
       'no-backup': { type: 'boolean', default: false },
       yes: { type: 'boolean', default: false },
@@ -333,7 +339,7 @@ async function main() {
   if (cmd === 'export') {
     const picked = select(opts);
     if (!picked.length) return console.log('Nothing selected.');
-    for (const r of exportPlaylists(picked, opts.out)) console.log(`  ${r.name}: ${r.songs} song(s) -> ${r.file}`);
+    for (const r of exportPlaylists(picked, opts.out, { raw: opts.raw })) console.log(`  ${r.name}: ${r.songs} song(s) -> ${r.file}`);
     return console.log(`Exported ${picked.length} playlist(s).`);
   }
 
