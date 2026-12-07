@@ -17,6 +17,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 - `export` cleans song and album titles ("(2015 Remastered)", "(Deluxe Edition)", "(feat. ...)") with the card generator's rules.
 - Check bingo: "New game" sits next to the card set (was below the song list), shows how many ticks it clears, and is greyed out when there is nothing to clear.
+- Replacing a card set also clears that set's ticks, so a new set never starts with the last game's songs marked.
 - Clean titles drops a space before `?` and `!` ("Why ?" becomes "Why?"), and is on by default in the UI.
 ### Deprecated
 ### Removed

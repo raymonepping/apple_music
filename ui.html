@@ -7,10 +7,10 @@
 <link rel="icon" href="data:,">
 <style>
   :root { --ink: #1d1d1f; --muted: #555a61; --line: #d6d8dd; --bg: #f4f4f6; --accent: #b3122b; --accent-soft: #fbe9ec;
-          --ok: #1d6b30; --ok-soft: #e3f3e6; --err: #a4211a; --hit: #ffe08a; }
+          --ok: #1d6b30; --ok-soft: #e3f3e6; --err: #a4211a; --hit: #ffe08a; --side: 240px; }
   * { box-sizing: border-box; }
   body { margin: 0; font: 15px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; color: var(--ink); background: var(--bg); }
-  .app { display: grid; grid-template-columns: 240px minmax(0, 1fr); min-height: 100vh; }
+  .app { display: grid; grid-template-columns: var(--side) minmax(0, 1fr); min-height: 100vh; }
 
   /* Sidebar */
   .side { background: #fff; border-right: 1px solid var(--line); padding: 24px 14px; position: sticky; top: 0; height: 100vh; }
@@ -126,7 +126,7 @@
   /* Footer */
   main { min-width: 0; padding-bottom: 96px; } /* room for the fixed footer */
   /* Fixed to the window: always in view, page content scrolls under the frosted strip */
-  .foot { position: fixed; left: 240px; right: 0; bottom: 0; z-index: 5; padding: 0 36px 10px; color: var(--muted); font-size: 13px;
+  .foot { position: fixed; left: var(--side); right: 0; bottom: 0; z-index: 5; padding: 0 36px 10px; color: var(--muted); font-size: 13px;
     background: rgb(244 244 246 / 0.9); -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); }
   @media (max-width: 900px) { .foot { left: 0; padding: 0 16px 8px; } main { padding-bottom: 120px; } }
   .foot-rail { height: 2px; margin-bottom: 10px; opacity: 0.75; background: linear-gradient(90deg, transparent, var(--line) 18%, var(--accent) 50%, var(--line) 82%, transparent); }
@@ -517,6 +517,7 @@
       const r = await api('/api/generate', body);
       showReport(r.log);
       oddsCache.delete(r.set); // "Replace" keeps the name, so the cached odds are for the old cards
+      if (body.replace) localStorage.removeItem(store(r.set)); // and the old game's ticks belong to the old cards
       say('generate-status', `Done: card set "${r.set}". Opening the cards…`, 'ok');
       await loadSets(r.set);
       go('cards');
@@ -619,8 +620,9 @@
 
   // ---------- 4. Check bingo ----------
   // The cards are the truth: a song is the text players see, so the check never depends on a song list that may have changed.
-  const store = () => `music-bingo:played:${set}`;
+  const store = (name = set) => `music-bingo:played:${name}`;
   let played = new Set();
+  let ticked = 0; // played songs that are on the current cards, as the tally shows
   const loadPlayed = () => { try { played = new Set(JSON.parse(localStorage.getItem(store())) ?? []); } catch { played = new Set(); } };
   const savePlayed = () => localStorage.setItem(store(), JSON.stringify([...played]));
 
@@ -652,6 +654,7 @@
       return el('li', { className: played.has(s) ? 'played' : '' }, el('label', {}, box, el('span', { textContent: oneLine(s) })));
     }));
     const inSet = songs.filter((s) => played.has(s)).length;
+    ticked = inSet;
     $('tally').textContent = `${inSet} of ${songs.length} played`;
     $('reset').disabled = !inSet; // nothing to clear
     $('count-played').textContent = inSet || '';
@@ -700,7 +703,7 @@
     showCheck();
   });
   $('reset').addEventListener('click', () => {
-    if (!confirm(`New game with "${set}"? This clears all ${played.size} ticked songs.`)) return;
+    if (!confirm(`New game with "${set}"? This clears all ${ticked} ticked songs.`)) return;
     played = new Set();
     savePlayed();
     showCheck();
