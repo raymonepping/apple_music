@@ -35,6 +35,8 @@ Always kept: the library (`Music`), folders, `Music Videos` and `Favourite Songs
 
 ## Music bingo
 
+The story behind it: [I Said I Was Handy With IT. Then Joyce Asked for Music Bingo](https://medium.com/@raymonepping/3c380b62928a) on Medium.
+
 ```bash
 node ui.mjs        # http://127.0.0.1:4321: playlists, make cards, view and print, odds, check bingo
 ```
