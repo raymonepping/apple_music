@@ -48,7 +48,7 @@ node playlists.mjs export --match christmas_100
 node generate_cards.js --input output/christmas_100.csv --output output/Christmas.csv --number 12 --grid 5x5
 ```
 
-`generate_cards.js` writes one CSV per card plus `<name>_key.csv` (card to song numbers) to check a claimed bingo. `--seed <text>` gives the same cards again; the other options are listed at the top of `generate_cards.js`. The Odds page plays the set 20,000 times in random order (`odds.mjs`): when the first line and the first full card fall, how often two cards tie, and whether every card has a fair chance. The UI runs on this Mac only, writes only to `output/`, and will not replace a card set unless you tick Replace.
+`generate_cards.js` writes one CSV per card plus `<name>_key.csv` (card to song numbers) to check a claimed bingo. `--seed <text>` gives the same cards again; the other options are listed at the top of `generate_cards.js`. The Odds page plays the set 20,000 times in random order (`odds.mjs`): when the first line and the first full card fall, how often two cards tie, and whether every card has a fair chance. Pick the playlist a set was made from and it also counts the blanks: playlist songs on no card, which only make the game longer. The UI runs on this Mac only, writes only to `output/`, and will not replace a card set unless you tick Replace.
 
 ## Things to know
 

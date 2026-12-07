@@ -69,3 +69,16 @@ export function odds(grids, { runs = 20000, seed = 'odds' } = {}) {
   };
   return { runs, songs: N, cards: K, line: summary(line), full: summary(full), sameCard: sameCard / runs };
 }
+
+// ids: per card, the playlist song numbers from the set's key file. How the set uses its playlist.
+export function keyStats(ids) {
+  const uses = new Map();
+  for (const card of ids) for (const id of new Set(card)) uses.set(id, (uses.get(id) ?? 0) + 1);
+  const counts = [...uses.values()];
+  let shared = 0; // most songs any two cards have in common
+  ids.forEach((a, i) => {
+    const has = new Set(a);
+    for (const b of ids.slice(i + 1)) shared = Math.max(shared, new Set(b.filter((id) => has.has(id))).size);
+  });
+  return { onCard: uses.size, maxId: Math.max(0, ...uses.keys()), uses: [Math.min(...counts), Math.max(...counts)], shared };
+}

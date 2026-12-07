@@ -290,6 +290,7 @@
       <p class="intro">How this set plays when every song is played once, in random order. The numbers come from 20,000 simulated games with these exact cards, so they are good to about one percentage point. House rule: one line bingo (row, column or diagonal), then one full card.</p>
       <div class="bar">
         <div><label for="odds-set">Card set</label><select id="odds-set" class="set-select"></select></div>
+        <div><label for="odds-list">Playlist it was made from</label><select id="odds-list"></select></div>
         <div><label for="odds-sec">Seconds you play each song</label><input id="odds-sec" type="number" min="5" step="5" value="30"></div>
       </div>
       <p id="odds-status" class="status" role="status" aria-live="polite"></p>
@@ -433,8 +434,10 @@
       return tr;
     }));
     $('list').replaceChildren(...lists.map((l) => option(l.file, `${l.file} (${l.songs} songs)`)));
+    $('odds-list').replaceChildren(...lists.map((l) => option(l.file, `${l.file} (${l.songs} songs)`)));
     if (pick) $('list').value = pick;
     loadSample();
+    showOdds();
   }
   async function previewList(file) {
     for (const tr of $('lists-table').tBodies[0].rows) tr.setAttribute('aria-selected', tr.dataset.file === file);
@@ -516,6 +519,7 @@
     try {
       const r = await api('/api/generate', body);
       showReport(r.log);
+      localStorage.setItem(sourceOf(r.set), body.input); // the Odds page counts blanks against this playlist
       oddsCache.delete(r.set); // "Replace" keeps the name, so the cached odds are for the old cards
       if (body.replace) localStorage.removeItem(store(r.set)); // and the old game's ticks belong to the old cards
       say('generate-status', `Done: card set "${r.set}". Opening the cards…`, 'ok');
@@ -729,7 +733,7 @@
       if (name !== set) return; // the set changed while this ran
     }
     const o = oddsCache.get(name);
-    say('odds-status', `${o.cards} cards, ${o.songs} songs on them, ${o.runs.toLocaleString()} simulated games.`);
+    oddsStatus(o);
     const facts = (id, s, ...extra) => $(id).replaceChildren(...[
       ['Half the games by', `song ${s.p50} (${timeText(s.p50)})`],
       ['8 in 10 games', `song ${s.p10} to ${s.p90} (${timeText(s.p10)} to ${timeText(s.p90)})`],
@@ -757,6 +761,27 @@
     $('odds-out').hidden = false;
   }
   $('odds-sec').addEventListener('input', showOdds);
+  $('odds-list').addEventListener('change', () => { localStorage.setItem(sourceOf(set), $('odds-list').value); showOdds(); });
+
+  // Key song numbers are rows of the playlist, so the playlist's length tells how many songs no card has (blanks).
+  // shortcut: a playlist re-exported after the cards were made is not detected unless it got shorter than the key
+  const sourceOf = (name) => `music-bingo:list:${name}`;
+  function oddsStatus(o) {
+    const known = localStorage.getItem(sourceOf(set));
+    $('odds-list').value = lists.some((l) => l.file === known) ? known : $('list').value;
+    const list = lists.find((l) => l.file === $('odds-list').value);
+    const games = `${o.runs.toLocaleString()} simulated games`;
+    if (!list) return say('odds-status', `${o.cards} cards, ${o.onCard} songs on them, ${games}.`);
+    if (o.maxId > list.songs) return say('odds-status', `These cards use song ${o.maxId}, but ${list.file} has ${list.songs} songs: pick the playlist this set was made from.`, 'err');
+    const blanks = list.songs - o.onCard, [few, most] = o.uses;
+    say('odds-status', [
+      `${o.cards} cards`,
+      `${o.onCard} of ${list.songs} playlist songs on a card, ${blanks} blank${blanks === 1 ? '' : 's'} (on no card)`,
+      `each song on ${few === most ? few : `${few} to ${most}`} card${most === 1 ? '' : 's'}`,
+      o.shared ? `two cards share at most ${o.shared} song${o.shared === 1 ? '' : 's'}` : 'no two cards share a song',
+      games,
+    ].join(' · '));
+  }
 
   // ---------- start ----------
   $('foot-year').textContent = new Date().getFullYear();

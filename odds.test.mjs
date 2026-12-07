@@ -1,7 +1,7 @@
 // Run: node --test
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { odds, gridLines } from './odds.mjs';
+import { odds, gridLines, keyStats } from './odds.mjs';
 
 test('odds: lines per grid, diagonals only when square', () => {
   assert.equal(gridLines(5, 5).length, 12);
@@ -25,4 +25,9 @@ test('odds: shares add up to one game per run, and the same seed gives the same 
   assert.ok(Math.abs(o.full.share.reduce((x, y) => x + y) - 1) < 1e-9);
   assert.equal(o.line.byK.at(-1), 1);
   assert.deepEqual(odds(cards, { runs: 2000, seed: 's' }), o);
+});
+
+test('keyStats: songs on a card, uses per song and the most two cards share', () => {
+  assert.deepEqual(keyStats([[1, 2, 3, 4], [3, 4, 5, 6], [1, 5, 7, 9]]),
+    { onCard: 8, maxId: 9, uses: [1, 2], shared: 2 }); // from a 9-song playlist, song 8 is the blank
 });
