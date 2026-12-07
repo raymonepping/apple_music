@@ -3,7 +3,7 @@
  * generate_cards.js - Music bingo card generator
  *
  * Usage:
- *   node generate_cards.js --input my_list.csv --output Christmas.csv --number 12 --grid 5x5
+ *   node generate_cards.js --input my_list.csv --output Christmas.csv --number 10 --grid 5x5
  *
  * Optional:
  *   --seed <text>        Reproducible output (same seed + same input = same cards)
@@ -163,11 +163,18 @@ function generateCards({ groups, cardCount, cells, maxOverlap, allowVersions, rn
   const MAX_ATTEMPTS = 2000;
   const STRICT_ATTEMPTS = 500;
   const strictCap = Math.ceil((cardCount * cells) / poolSize);
+  // When squares do not divide evenly over the songs, some songs go on one card more than others.
+  // Choose those songs up front and give every card its share of them: a card full of them shares
+  // more songs with other cards, ties more often and wins less.
+  const extra = (cardCount * cells) % poolSize;
+  const moreSquares = extra * strictCap;
   for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
     const usage = new Array(poolSize).fill(0);
+    const more = new Set(extra ? shuffle([...Array(poolSize).keys()], rng).slice(0, extra) : []);
     // Try perfect balance first; if the title rule makes that impossible,
     // allow one extra appearance per song (least-used still goes first).
     const cap = strictCap + (attempt >= STRICT_ATTEMPTS ? 1 : 0);
+    const target = id => cap - (extra && !more.has(id) ? 1 : 0); // uses this song should end up with
     const cards = [];       // Set of song ids per card
     const cardTitles = [];  // Set of title groups per card
     let ok = true;
@@ -178,10 +185,10 @@ function generateCards({ groups, cardCount, cells, maxOverlap, allowVersions, rn
       // 4 versions of "Santa Baby" x 3 appearances = 12 -> one on every card.
       const cardsLeft = cardCount - c;
       const groupLeft = new Map();
-      groups.forEach((g, id) => groupLeft.set(g, (groupLeft.get(g) || 0) + Math.max(0, cap - usage[id])));
+      groups.forEach((g, id) => groupLeft.set(g, (groupLeft.get(g) || 0) + Math.max(0, target(id) - usage[id])));
       const urgency = id => Math.max(
         allowVersions ? 0 : groupLeft.get(groups[id]) / cardsLeft,
-        (cap - usage[id]) / cardsLeft,
+        (target(id) - usage[id]) / cardsLeft,
       );
       // Most urgent first, then least used, random tie-break -> balance
       const order = shuffle([...Array(poolSize).keys()], rng)
@@ -189,10 +196,18 @@ function generateCards({ groups, cardCount, cells, maxOverlap, allowVersions, rn
       const chosen = new Set();
       const titles = new Set();
       const overlap = cards.map(() => 0);
+      // This card's share of the more-used songs' squares, rounded so the shares add up exactly
+      const share = (k) => (extra ? Math.round((moreSquares * k) / cardCount) : 0);
+      const want = { more: share(c + 1) - share(c) };
+      want.rest = cells - want.more;
+      const taken = { more: 0, rest: 0 };
+      const kind = (id) => (more.has(id) ? 'more' : 'rest');
 
-      for (const id of order) {
+      // First pass keeps to the share (urgent songs always go); the second fills what the rules left open
+      for (const keepShare of [true, false]) for (const id of order) {
         if (chosen.size === cells) break;
-        if (usage[id] >= cap) continue;
+        if (chosen.has(id) || usage[id] >= cap) continue;
+        if (keepShare && urgency(id) < 1 && taken[kind(id)] >= want[kind(id)]) continue;
         const g = groups[id];
         if (!allowVersions && titles.has(g)) continue; // second version of a title on this card
         // Would this title push any earlier card past the overlap limit?
@@ -206,6 +221,7 @@ function generateCards({ groups, cardCount, cells, maxOverlap, allowVersions, rn
         if (!titles.has(g)) cardTitles.forEach((t, k) => { if (t.has(g)) overlap[k]++; });
         chosen.add(id);
         titles.add(g);
+        taken[kind(id)]++;
       }
 
       if (chosen.size < cells) { ok = false; break; }
@@ -240,7 +256,7 @@ function main() {
   }
   const input = typeof args.input === 'string' ? args.input : fail('--input <file.csv> is required');
   const output = typeof args.output === 'string' ? args.output : fail('--output <file.csv> is required');
-  const cardCount = Number(args.number ?? 12);
+  const cardCount = Number(args.number ?? 10);
   if (!Number.isInteger(cardCount) || cardCount < 1) fail('--number must be a whole number of 1 or more');
   const gridMatch = String(args.grid || '5x5').toLowerCase().match(/^([1-9]\d*)x([1-9]\d*)$/);
   if (!gridMatch) fail('--grid must look like 5x5');

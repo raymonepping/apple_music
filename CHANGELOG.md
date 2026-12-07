@@ -15,7 +15,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Page footer with signature and links, in the style of the Vault labs but made for a party.
 - Odds page (`odds.mjs`): simulated games per card set: songs until the first line and full card, ties, and each card's chance to win.
 - Odds page reads the playlist a set was made from: songs on a card, blanks (playlist songs on no card), cards per song and the most songs two cards share. Sets made in the UI remember their playlist.
+- Make cards: a line under the grid says how the squares fill the list (every song on as many cards, some on one card more, or blanks) and which card counts or list sizes fit evenly.
 ### Changed
+- Default is 10 cards (was 12).
+- When the squares do not divide evenly over the songs, every card now gets its share of the songs that are on one card more. Before, the last cards got only those songs, shared more with other cards and won less often (100 songs on 10 cards: 8.6% instead of 10%). Such sets come out different for the same seed; sets that divide evenly do not change.
 - `export` cleans song and album titles ("(2015 Remastered)", "(Deluxe Edition)", "(feat. ...)") with the card generator's rules.
 - Check bingo: "New game" sits next to the card set (was below the song list), shows how many ticks it clears, and is greyed out when there is nothing to clear.
 - Replacing a card set also clears that set's ticks, so a new set never starts with the last game's songs marked.

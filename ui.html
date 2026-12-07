@@ -230,12 +230,13 @@
           <select id="list"></select>
           <div class="row">
             <div><label for="name">Card set name</label><input id="name" value="Christmas"><p class="hint">Files: output/&lt;name&gt;_01.csv … and _key.csv</p></div>
-            <div><label for="number">Cards</label><input id="number" type="number" min="1" value="12"><p class="hint">One per player</p></div>
+            <div><label for="number">Cards</label><input id="number" type="number" min="1" value="10"><p class="hint">One per player</p></div>
           </div>
           <div class="row">
             <div><label for="grid">Grid</label><input id="grid" value="5x5"><p class="hint">Rows x columns: 4x4, 5x5 …</p></div>
             <div><label for="seed">Seed</label><input id="seed" placeholder="random"><p class="hint">Same seed and list give the same cards</p></div>
           </div>
+          <p class="hint" id="fit" aria-live="polite"></p>
           <div class="row">
             <div><label for="max-overlap">Max shared songs</label><input id="max-overlap" type="number" min="0" placeholder="auto"><p class="hint">Between any two cards</p></div>
             <div><label for="one-version">One version per title</label>
@@ -437,6 +438,7 @@
     $('odds-list').replaceChildren(...lists.map((l) => option(l.file, `${l.file} (${l.songs} songs)`)));
     if (pick) $('list').value = pick;
     loadSample();
+    showFit();
     showOdds();
   }
   async function previewList(file) {
@@ -502,6 +504,26 @@
     showFormats();
   }
   $('list').addEventListener('change', loadSample);
+
+  // How the squares fill the list, and which card counts or list sizes would give every song the same number of cards.
+  // shortcut: counts the list's rows; duplicates the generator skips are not known here (its report and the Odds page show them)
+  function showFit() {
+    const songs = lists.find((l) => l.file === $('list').value)?.songs;
+    const [rows, cols] = $('grid').value.split(/x/i).map(Number), cards = Number($('number').value) || 10, cells = rows * cols;
+    if (!songs || !(cells > 0)) return ($('fit').textContent = '');
+    const squares = cards * cells, even = squares % songs === 0, per = Math.floor(squares / songs), more = squares % songs;
+    const or = (a) => (a.length > 1 ? `${a.slice(0, -1).join(', ')} or ${a.at(-1)}` : String(a[0]));
+    const near = (a, x) => a.sort((p, q) => Math.abs(p - x) - Math.abs(q - x)).slice(0, 4).sort((p, q) => p - q);
+    const otherCards = near([...Array(60).keys()].filter((k) => k > 1 && k !== cards && (k * cells) % songs === 0), cards);
+    const otherSizes = near([...Array(squares + 1).keys()].filter((d) => d > cells && d !== songs && squares % d === 0), songs); // more songs than squares per card, or every card is the same
+    const fill = `${cards} cards × ${cells} squares = ${squares} for ${songs} songs: `
+      + (squares < songs ? `${songs - squares} songs on no card (blanks).`
+        : even ? `every song on ${per} card${per === 1 ? '' : 's'}, an even fit.`
+          : `${more} songs on ${per + 1} cards, ${songs - more} on ${per}.`);
+    const tips = [otherCards.length && `${or(otherCards)} cards`, otherSizes.length && `${or(otherSizes)} songs for ${cards} cards`].filter(Boolean);
+    $('fit').textContent = even || !tips.length ? fill : `${fill} Even fit: ${tips.join('; or ')}.`;
+  }
+  for (const id of ['list', 'number', 'grid']) $(id).addEventListener('input', showFit);
   function showReport(log) {
     $('report').replaceChildren(...log.split('\n').filter(Boolean).map((line) =>
       el('li', { textContent: line.trim(), className: /^(Skipped|Warning)/.test(line) ? 'warn' : /^\s/.test(line) ? 'sub' : '' })));

@@ -86,3 +86,14 @@ test('cards: "\\n" in --format is a line break inside the cell', () => {
   assert.equal(r.code, 0, r.err);
   assert.deepEqual(parseCsv(readFileSync(path.join(r.dir, 'x_01.csv'), 'utf8'))[0], ["Chef'Special\n-\nIn Your Arms\n-\nPassing Through\n-\n2014"]);
 });
+
+test('cards: when songs cannot all appear equally often, every card gets its fair share of the more-used songs', () => {
+  // 10 cards x 25 = 250 squares on 100 songs: 50 songs on 3 cards, 50 on 2, so 15 of each card's 25 should be 3-card songs
+  const r = run(songs(100), '--number', '10', '--seed', 'spread');
+  assert.equal(r.code, 0, r.err);
+  const key = readFileSync(path.join(r.dir, 'x_key.csv'), 'utf8').trim().split('\n').slice(1).map((l) => l.split(',').slice(1).map(Number));
+  const use = new Map();
+  key.flat().forEach((id) => use.set(id, (use.get(id) || 0) + 1));
+  const perCard = key.map((ids) => ids.filter((id) => use.get(id) === 3).length);
+  assert.ok(Math.max(...perCard) - Math.min(...perCard) <= 2, `3-card songs per card: ${perCard}`);
+});
