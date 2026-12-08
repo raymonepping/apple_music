@@ -15,6 +15,8 @@
  *   --one-version [mode] Keep one version per title: first (default), oldest, newest
  *   --allow-versions     Allow two versions of one title on the same card (off by default)
  *   --show-versions      List the titles that exist in more than one version
+ *   --gift               Hide one mystery song from the cards in <name>_gift.csv (its song number);
+ *                        Check bingo reveals it after the first full card. Same seed, same cards.
  *
  * Versions of a song (same cleaned title, different artist) are always treated
  * as the same title: never twice on one card, and overlap between cards is
@@ -359,6 +361,14 @@ function main() {
     f.startsWith(`${base}_`) && /^\d+\.csv$/.test(f.slice(base.length + 1)) && !written.has(f));
   if (stale.length) console.warn(`Warning: not in this key, from an earlier run: ${stale.join(', ')}`);
 
+  // Mystery song: drawn after the cards, so the option never changes them; only songs on a card can be drawn.
+  // The log never names it: nobody, not even the host, should know it before the first full card.
+  const giftFile = path.join(outDir, `${base}_gift.csv`);
+  if (args.gift !== undefined) {
+    const onCards = [...new Set(cards.flat())];
+    fs.writeFileSync(giftFile, `song\n${songs[onCards[Math.floor(rng() * onCards.length)]].id}\n`);
+  } else fs.rmSync(giftFile, { force: true }); // a replaced set must not keep the old secret
+
   // Report + self-check
   const titleSets = cards.map(ids => new Set(ids.map(id => songs[id].group)));
   let maxSeen = 0, minSeen = cells;
@@ -377,6 +387,7 @@ function main() {
   if (cards.length > 1) console.log(`Shared titles between any two cards: ${minSeen}-${maxSeen} (limit ${maxOverlap})`);
   console.log(`Each song appears on ${Math.min(...usage)}-${Math.max(...usage)} cards`);
   console.log(`Cards with two versions of one title: ${cardsWithVersions}${allowVersions ? ' (--allow-versions)' : ''}`);
+  if (args.gift !== undefined) console.log('Mystery song: hidden, revealed on Check bingo after the first full card');
   if (args['show-versions'] !== undefined) {
     versionGroups.forEach(v => console.log(`  ${v.length}x ${v[0].song}: ${v.map(s => s.artist).join(' / ')}`));
   }

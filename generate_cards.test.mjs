@@ -97,3 +97,18 @@ test('cards: when songs cannot all appear equally often, every card gets its fai
   const perCard = key.map((ids) => ids.filter((id) => use.get(id) === 3).length);
   assert.ok(Math.max(...perCard) - Math.min(...perCard) <= 2, `3-card songs per card: ${perCard}`);
 });
+
+test('cards: --gift hides one song that is on a card, keeps the cards the same, and a later run without it drops the secret', () => {
+  const key = (dir) => readFileSync(path.join(dir, 'x_key.csv'), 'utf8');
+  const plain = run(songs(300), '--number', '10', '--seed', 'gift'); // 250 squares: 50 songs on no card
+  const r = run(songs(300), '--number', '10', '--seed', 'gift', '--gift');
+  assert.equal(r.code, 0, r.err);
+  assert.equal(key(r.dir), key(plain.dir));
+  const [[header], [id]] = parseCsv(readFileSync(path.join(r.dir, 'x_gift.csv'), 'utf8'));
+  assert.equal(header, 'song');
+  assert.ok(key(r.dir).split('\n').slice(1).some((l) => l.split(',').slice(1).includes(id)), `song ${id} is on no card`);
+  assert.ok(!new RegExp(`Song ${id - 1}\\b`).test(r.out + r.err), 'the log must not name the mystery song');
+  const again = spawnSync(process.execPath, [SCRIPT, '--input', path.join(r.dir, 'in.csv'), '--output', path.join(r.dir, 'x.csv'), '--number', '10'], { encoding: 'utf8' });
+  assert.equal(again.status, 0, again.stderr);
+  assert.ok(!existsSync(path.join(r.dir, 'x_gift.csv')));
+});

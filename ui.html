@@ -255,6 +255,7 @@
           <label class="check"><input id="clean-titles" type="checkbox" checked><span>Clean titles <span class="muted">(drop "(2003 Remaster)", "(Deluxe Edition)", "- Live", "(feat. …)" from songs and albums)</span></span></label>
           <label class="check"><input id="allow-versions" type="checkbox"><span>Allow two versions of a title on one card</span></label>
           <label class="check"><input id="show-versions" type="checkbox" checked><span>List titles with more than one version</span></label>
+          <label class="check"><input id="gift" type="checkbox"><span>🎁 Mystery song <span class="muted">(one random song on the cards, secret even to you: Check bingo reveals it after the first full card)</span></span></label>
           <label class="check"><input id="replace" type="checkbox"><span>Replace a card set with the same name <span class="muted">(its printed cards stop matching)</span></span></label>
           <div class="actions"><button id="generate" type="button">Generate cards</button></div>
           <p id="generate-status" class="status" role="status" aria-live="polite"></p>
@@ -328,6 +329,7 @@
           <ul class="songs" id="songs"></ul>
         </div>
         <div>
+          <div class="panel" id="gift-note" role="status" aria-live="polite" hidden style="margin-bottom:16px"></div>
           <div class="panel">
             <h2>Someone shouts bingo</h2>
             <div class="bar"><div><label for="claim">Card number</label><input id="claim" type="number" min="1" placeholder="e.g. 7"></div><button id="check-claim" type="button">Check card</button></div>
@@ -533,7 +535,7 @@
     const body = {
       input: v('list'), name: v('name'), number: v('number'), grid: v('grid'), seed: v('seed'),
       maxOverlap: v('max-overlap'), format: chosenFormat(), oneVersion: v('one-version'),
-      cleanTitles: $('clean-titles').checked, allowVersions: $('allow-versions').checked, showVersions: $('show-versions').checked,
+      cleanTitles: $('clean-titles').checked, allowVersions: $('allow-versions').checked, showVersions: $('show-versions').checked, gift: $('gift').checked,
       replace: $('replace').checked,
     };
     if (!body.input) return say('generate-status', 'Export a playlist first, or put a song list CSV in output/.', 'err');
@@ -670,6 +672,7 @@
 
   function showCheck() {
     loadPlayed();
+    if (gift.set !== set) gift = {}; // never show another set's mystery song, not even for one render
     const songs = [...new Set(cards.flatMap((c) => c.grid.flat()))].sort((a, b) => a.localeCompare(b));
     const q = $('song-filter').value.trim().toLowerCase();
     const hide = $('hide-played').checked;
@@ -677,7 +680,7 @@
     $('songs').replaceChildren(...songs.filter((s) => oneLine(s).toLowerCase().includes(q) && !(hide && played.has(s))).map((s) => {
       const box = el('input', { type: 'checkbox', checked: played.has(s) });
       box.addEventListener('change', () => { box.checked ? played.add(s) : played.delete(s); savePlayed(); showCheck(); });
-      return el('li', { className: played.has(s) ? 'played' : '' }, el('label', {}, box, el('span', { textContent: oneLine(s) })));
+      return el('li', { className: played.has(s) ? 'played' : '' }, el('label', {}, box, el('span', { textContent: oneLine(s) + (s === gift.song ? ' 🎁' : '') })));
     }));
     const inSet = songs.filter((s) => played.has(s)).length;
     ticked = inSet;
@@ -688,7 +691,7 @@
     const scored = cards.map((c) => ({ c, s: score(c) })).sort((a, b) => b.s.lines.length - a.s.lines.length || b.s.marked - a.s.marked);
     $('leader').tBodies[0].replaceChildren(...scored.map(({ c, s }) => {
       const tr = el('tr', { className: 'pick', tabIndex: 0 },
-        el('td', {}, `Card ${c.no} `, s.lines.length ? el('span', { className: 'badge', textContent: s.full ? 'FULL' : 'BINGO' }) : ''),
+        el('td', {}, `Card ${c.no} `, s.lines.length ? el('span', { className: 'badge', textContent: s.full ? 'FULL' : 'BINGO' }) : '', gift.cards?.includes(c.no) ? ' 🎁' : ''),
         el('td', { className: 'n', textContent: s.lines.length }),
         el('td', { className: 'n', textContent: `${s.marked}/${s.size}` }),
         el('td', { className: 'muted', textContent: s.best ? (s.best.missing ? `${s.best.name}: ${s.best.missing} to go` : s.best.name) : '' }));
@@ -698,6 +701,29 @@
       return tr;
     }));
     if ($('claim').value) showClaim();
+    showGiftNote(oneLine);
+    refreshGift();
+  }
+
+  // Mystery song: the server only says "there is one" until a card is full, then names it. Nothing here knows it before.
+  let gift = {}; // { set, gift, song, cards } for the current set and ticks
+  function showGiftNote(oneLine) {
+    $('gift-note').hidden = !gift.gift && !gift.error;
+    if (gift.error) return $('gift-note').replaceChildren(el('p', { className: 'status err', textContent: gift.error }));
+    const on = gift.cards ?? [], cardsText = `card${on.length === 1 ? '' : 's'} ${on.join(', ')}`;
+    $('gift-note').replaceChildren(el('h2', { textContent: '🎁 Mystery song' }), el('p', {
+      textContent: !gift.song ? 'One song on these cards is the mystery song. Nobody knows which, not even you: it shows here after the first full card.'
+        : `The mystery song is "${oneLine(gift.song)}", on ${cardsText}. ${played.has(gift.song) ? 'It has played, so those cards have it marked.' : 'It has not played yet.'}`,
+    }));
+  }
+  async function refreshGift() {
+    const name = set;
+    let g;
+    try { g = name ? { set: name, ...(await api('/api/gift', { set: name, played: [...played] })) } : {}; }
+    catch (e) { g = { set: name, error: e.message }; }
+    if (name !== set || JSON.stringify(g) === JSON.stringify(gift)) return; // unchanged: stop, or this would loop
+    gift = g;
+    showCheck();
   }
 
   function showClaim() {

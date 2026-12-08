@@ -64,6 +64,19 @@ const api = {
     return { nos: cards.map((c) => c.no), ...keyStats(cards.map((c) => c.ids)), ...odds(cards.map((c) => c.grid), { runs: 20000, seed: set }) };
   },
 
+  // The mystery song stays on this server until a card is full, so no page (and no host) can see it before.
+  // played: the songs ticked on Check bingo, as cell texts.
+  'POST /api/gift': ({ set, played }) => {
+    const file = inOut(`${set}_gift.csv`);
+    if (!existsSync(file)) return { gift: false };
+    const cards = readCards(set), heard = new Set([].concat(played ?? []));
+    if (!cards.some((c) => c.grid.flat().every((t) => heard.has(t)))) return { gift: true };
+    const id = Number(parseCsv(readFileSync(file, 'utf8'))[1]?.[0]);
+    const on = cards.filter((c) => c.ids.includes(id));
+    if (!on.length) throw new Error(`the mystery song (${set}_gift.csv) is on no card of "${set}"`);
+    return { gift: true, song: on[0].grid.flat()[on[0].ids.indexOf(id)], cards: on.map((c) => c.no) };
+  },
+
   'POST /api/generate': async (b) => {
     const name = String(b.name ?? '').trim();
     if (!/^\w[\w .-]*$/.test(name)) throw new Error('card set name: letters, digits, spaces, dots, dashes and underscores only');
@@ -73,7 +86,7 @@ const api = {
     const args = [path.join(HERE, 'generate_cards.js'), `--input=${inOut(b.input)}`, `--output=${path.join(OUT, `${name}.csv`)}`];
     const values = { number: b.number, grid: b.grid, seed: b.seed, 'max-overlap': b.maxOverlap, format: b.format, 'one-version': b.oneVersion };
     for (const [k, v] of Object.entries(values)) if (v !== undefined && String(v).trim() !== '') args.push(`--${k}=${String(v).trim()}`);
-    for (const [k, on] of Object.entries({ 'clean-titles': b.cleanTitles, 'allow-versions': b.allowVersions, 'show-versions': b.showVersions })) if (on) args.push(`--${k}`);
+    for (const [k, on] of Object.entries({ 'clean-titles': b.cleanTitles, 'allow-versions': b.allowVersions, 'show-versions': b.showVersions, gift: b.gift })) if (on) args.push(`--${k}`);
     try {
       const { stdout, stderr } = await run(process.execPath, args, { cwd: HERE, timeout: 120_000 });
       return { set: name, log: (stderr + stdout).trim() };
