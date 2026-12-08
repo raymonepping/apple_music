@@ -766,11 +766,13 @@
     $('song-filter').value = '';
     showCheck();
   });
-  $('reset').addEventListener('click', () => {
-    if (!confirm(`New game with "${set}"? This clears all ${ticked} ticked songs.`)) return;
+  $('reset').addEventListener('click', async () => {
+    if (!confirm(`New game with "${set}"? This clears all ${ticked} ticked songs${gift.gift ? ' and picks a new mystery song' : ''}.`)) return;
     played = new Set();
     savePlayed();
-    showCheck();
+    gift = {}; // the old reveal belongs to the old song
+    try { await api('/api/gift/new', { set }); showCheck(); }
+    catch (e) { showCheck(); $('claim-result').replaceChildren(el('p', { className: 'status err', textContent: `New mystery song failed: ${e.message}` })); }
   });
 
   // ---------- 4. Odds ----------

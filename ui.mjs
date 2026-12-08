@@ -2,7 +2,8 @@
 // Local web UI: export a playlist, generate bingo cards, view and print them. Run: node ui.mjs
 // Reads Music and writes only to output/. No delete or restore here: those stay in the CLI with its confirmation.
 import http from 'node:http';
-import { readFileSync, readdirSync, existsSync, statSync } from 'node:fs';
+import { readFileSync, readdirSync, existsSync, statSync, writeFileSync } from 'node:fs';
+import { randomInt } from 'node:crypto';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { fileURLToPath } from 'node:url';
@@ -75,6 +76,17 @@ const api = {
     const on = cards.filter((c) => c.ids.includes(id));
     if (!on.length) throw new Error(`the mystery song (${set}_gift.csv) is on no card of "${set}"`);
     return { gift: true, song: on[0].grid.flat()[on[0].ids.indexOf(id)], cards: on.map((c) => c.no) };
+  },
+
+  // New game: a new mystery song, so the last game's reveal does not give it away. Never sent back.
+  'POST /api/gift/new': ({ set }) => {
+    const file = inOut(`${set}_gift.csv`);
+    if (!existsSync(file)) return { gift: false };
+    const last = Number(parseCsv(readFileSync(file, 'utf8'))[1]?.[0]);
+    const onCards = [...new Set(readCards(set).flatMap((c) => c.ids))];
+    const pool = onCards.length > 1 ? onCards.filter((id) => id !== last) : onCards;
+    writeFileSync(file, `song\n${pool[randomInt(pool.length)]}\n`);
+    return { gift: true };
   },
 
   'POST /api/generate': async (b) => {
