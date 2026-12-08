@@ -737,6 +737,8 @@
   }
 
   function showClaim() {
+    // An empty box (or text a number box cannot read) is a missing number, not a missing card
+    if (!$('claim').value) return $('claim-result').replaceChildren(el('p', { className: 'status err', textContent: 'Type the number of the card that shouts bingo, e.g. 7.' }));
     const c = cards.find((x) => Number(x.no) === Number($('claim').value));
     if (!c) return $('claim-result').replaceChildren(el('p', { className: 'status err', textContent: `No card ${$('claim').value} in "${set}".` }));
     const s = score(c);

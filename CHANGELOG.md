@@ -19,6 +19,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Mystery song 🎁 (`--gift`, a tick box on Make cards): one random song on the cards, kept in `<set>_gift.csv` and named by nobody, not the log, the printed cards or the host's screen. Check bingo reveals it, and the cards that have it, after the first full card; click a card number to see that card with the mystery square marked 🎁. The cards are the same with or without it; replacing a set without it removes the old one.
 ### Changed
 - Default is 10 cards (was 12).
+- Check bingo: "Check card" with an empty card number asks for a number (it said `No card  in "<set>"`).
 - When the squares do not divide evenly over the songs, every card now gets its share of the songs that are on one card more. Before, the last cards got only those songs, shared more with other cards and won less often (100 songs on 10 cards: 8.6% instead of 10%). Such sets come out different for the same seed; sets that divide evenly do not change.
 - `export` cleans song and album titles ("(2015 Remastered)", "(Deluxe Edition)", "(feat. ...)") with the card generator's rules.
 - Check bingo: "New game" sits next to the card set (was below the song list), shows how many ticks it clears, and is greyed out when there is nothing to clear.
