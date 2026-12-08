@@ -94,6 +94,8 @@
   .grid li span { padding: 0 0.4em; white-space: pre-line; }
   .grid li.hit { background: var(--hit); }
   .grid li.win { background: #f5b700; font-weight: 700; }
+  .grid li.gift { position: relative; outline: 0.25em solid var(--accent); outline-offset: -0.25em; }
+  .grid li .gift-mark { position: absolute; top: 0.25em; right: 0.3em; padding: 0; font-size: 1.8em; line-height: 1; }
 
   /* Check bingo */
   .songs { list-style: none; margin: 10px 0 0; padding: 0; max-height: 62vh; overflow: auto; border-top: 1px solid var(--line); }
@@ -604,6 +606,10 @@
     c.grid.forEach((row, r) => row.forEach((cell, k) => {
       const li = el('li', {}, el('span', { textContent: cell }));
       if (marks?.hit.has(cell)) li.classList.add(marks.win.has(`${r},${k}`) ? 'win' : 'hit');
+      if (marks?.gift === cell) { // only on Check bingo, and only once the mystery song is revealed
+        li.classList.add('gift');
+        li.append(el('span', { className: 'gift-mark', textContent: '🎁', title: 'Mystery song' }));
+      }
       grid.append(li);
     }));
     const card = el('article', { className: 'bingo' }, el('h3', {}, el('span', { textContent: set }), el('span', { textContent: `Card ${c.no}` })), grid);
@@ -710,11 +716,15 @@
   function showGiftNote(oneLine) {
     $('gift-note').hidden = !gift.gift && !gift.error;
     if (gift.error) return $('gift-note').replaceChildren(el('p', { className: 'status err', textContent: gift.error }));
-    const on = gift.cards ?? [], cardsText = `card${on.length === 1 ? '' : 's'} ${on.join(', ')}`;
-    $('gift-note').replaceChildren(el('h2', { textContent: '🎁 Mystery song' }), el('p', {
-      textContent: !gift.song ? 'One song on these cards is the mystery song. Nobody knows which, not even you: it shows here after the first full card.'
-        : `The mystery song is "${oneLine(gift.song)}", on ${cardsText}. ${played.has(gift.song) ? 'It has played, so those cards have it marked.' : 'It has not played yet.'}`,
-    }));
+    const h2 = el('h2', { textContent: '🎁 Mystery song' });
+    if (!gift.song) return $('gift-note').replaceChildren(h2, el('p', { textContent: 'One song on these cards is the mystery song. Nobody knows which, not even you: it shows here after the first full card.' }));
+    // Each card number opens that card below, with the mystery song marked 🎁
+    const links = (gift.cards ?? []).flatMap((no, i, all) => [i ? (i === all.length - 1 ? ' and ' : ', ') : '', el('a', {
+      href: '#check', textContent: no, onclick: (e) => { e.preventDefault(); $('claim').value = Number(no); showClaim(); },
+    })]);
+    $('gift-note').replaceChildren(h2, el('p', {},
+      `The mystery song is "${oneLine(gift.song)}", on card${links.length > 2 ? 's' : ''} `, ...links,
+      `. ${played.has(gift.song) ? 'It has played, so those cards have it marked.' : 'It has not played yet.'} Click a card number to see it.`));
   }
   async function refreshGift() {
     const name = set;
@@ -735,7 +745,7 @@
           el('small', { textContent: `${s.marked} of ${s.size} songs played.` }))
       : el('p', { className: 'verdict no', textContent: `Not yet. Card ${c.no} has no complete line.` },
           el('small', { textContent: `Closest: ${s.best.name}, ${s.best.missing} song(s) to go. ${s.marked} of ${s.size} played.` }));
-    const card = cardElement(c, { hit: played, win: s.win });
+    const card = cardElement(c, { hit: played, win: s.win, gift: gift.song });
     card.classList.add('claimed');
     $('claim-result').replaceChildren(verdict, card);
     fitCells($('claim-result'));
