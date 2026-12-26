@@ -111,4 +111,11 @@ test('cards: --gift hides one song that is on a card, keeps the cards the same, 
   const again = spawnSync(process.execPath, [SCRIPT, '--input', path.join(r.dir, 'in.csv'), '--output', path.join(r.dir, 'x.csv'), '--number', '10'], { encoding: 'utf8' });
   assert.equal(again.status, 0, again.stderr);
   assert.ok(!existsSync(path.join(r.dir, 'x_gift.csv')));
+  // Mostly blanks (9 squares, 300 songs): a pick from the whole list would miss the card almost every time
+  for (const seed of ['b1', 'b2', 'b3', 'b4', 'b5']) {
+    const s = run(songs(300), '--number', '1', '--grid', '3x3', '--seed', seed, '--gift');
+    assert.equal(s.code, 0, s.err);
+    const [, [gift]] = parseCsv(readFileSync(path.join(s.dir, 'x_gift.csv'), 'utf8'));
+    assert.ok(key(s.dir).split('\n')[1].split(',').slice(1).includes(gift), `seed ${seed}: song ${gift} is on no card`);
+  }
 });

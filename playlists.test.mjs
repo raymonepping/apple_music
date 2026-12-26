@@ -1,7 +1,10 @@
 // Run: node --test
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { globToRegex, findDupes, toCsv, fromCsv, resolveTracks, searchUrl, findTrackDupes, toCardsCsv } from './playlists.mjs';
+import { mkdtempSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { globToRegex, findDupes, toCsv, fromCsv, resolveTracks, searchUrl, findTrackDupes, toCardsCsv, music, main } from './playlists.mjs';
 
 const t = (id, title = id) => ({ id, artist: 'A', title, album: 'B', duration: 200 });
 
@@ -77,4 +80,62 @@ test('cards csv: titles cleaned by default, --raw keeps them', () => {
   const alanis = [{ artist: 'Alanis Morissette', title: 'Ironic (2015 Remastered)', album: 'Jagged Little Pill (Deluxe Edition)', year: 1995 }];
   assert.match(toCardsCsv(alanis).csv, /\nAlanis Morissette,Ironic,Jagged Little Pill,1995\n$/);
   assert.match(toCardsCsv(alanis, { clean: false }).csv, /,Ironic \(2015 Remastered\),Jagged Little Pill \(Deluxe Edition\),/);
+});
+
+// ---------- delete safety, with a stand-in for Music ----------
+
+const track = (id) => ({ id, artist: 'Artist', title: `Song ${id}`, album: 'Album', duration: 180, year: 2001 });
+const LISTS = [
+  { id: 'FAV', name: 'Favourite Songs', kind: 'none', smart: true, tracks: [track('t1')] },
+  { id: 'MV', name: 'Music Videos', kind: 'none', smart: true, tracks: [] },
+  { id: 'LIB', name: 'Music', kind: 'library', smart: false, tracks: [] },
+  { id: 'P1', name: '2015 - one', kind: 'none', smart: false, tracks: [track('t2'), track('t3')] },
+];
+
+function fakeMusic(t, { failRead = false } = {}) {
+  const deleted = [];
+  t.mock.method(console, 'log', () => {});
+  t.mock.method(music, 'listMeta', () => LISTS.map(({ tracks, ...p }) => p));
+  t.mock.method(music, 'fetchTracks', (id) => {
+    if (failRead) throw new Error('Music dropped the connection');
+    return structuredClone(LISTS.find((p) => p.id === id)?.tracks ?? null);
+  });
+  t.mock.method(music, 'deleteOne', (id) => { deleted.push(id); return 'deleted'; });
+  return deleted;
+}
+const tmpFile = () => path.join(mkdtempSync(path.join(tmpdir(), 'playlists-')), 'backup.csv');
+
+test('delete: built-in playlists and the library are never deleted, even with no filter', async (t) => {
+  const deleted = fakeMusic(t);
+  await main(['delete', '--yes', '--out', tmpFile()]);
+  assert.deepEqual(deleted, ['P1']);
+});
+
+test('delete: the backup is on disk, with every track, before the first playlist goes', async (t) => {
+  const out = tmpFile();
+  let backupAtFirstDelete = null;
+  const deleted = fakeMusic(t);
+  music.deleteOne.mock.mockImplementation((id) => { backupAtFirstDelete ??= existsSync(out) && readFileSync(out, 'utf8'); deleted.push(id); return 'deleted'; });
+  await main(['delete', '--yes', '--out', out]);
+  assert.ok(backupAtFirstDelete, 'no backup before the first delete');
+  assert.deepEqual(fromCsv(backupAtFirstDelete).map((p) => [p.name, p.tracks.map((x) => x.id)]), [['2015 - one', ['t2', 't3']]]);
+});
+
+test('delete: a failed read or an unwritable backup deletes nothing', async (t) => {
+  const deleted = fakeMusic(t, { failRead: true });
+  await assert.rejects(main(['delete', '--yes', '--out', tmpFile()]), /nothing deleted/);
+  music.fetchTracks.mock.mockImplementation((id) => structuredClone(LISTS.find((p) => p.id === id).tracks));
+  const blocker = tmpFile();
+  writeFileSync(blocker, 'a file, not a folder');
+  await assert.rejects(main(['delete', '--yes', '--out', path.join(blocker, 'backup.csv')]));
+  assert.deepEqual(deleted, []);
+});
+
+test('delete: without --yes and without a terminal to confirm in, nothing is deleted', async (t) => {
+  const deleted = fakeMusic(t);
+  const was = process.stdin.isTTY;
+  process.stdin.isTTY = false;
+  t.after(() => { process.stdin.isTTY = was; });
+  await assert.rejects(main(['delete', '--out', tmpFile()]), /no terminal to confirm in/);
+  assert.deepEqual(deleted, []);
 });

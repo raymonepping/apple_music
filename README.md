@@ -64,6 +64,8 @@ node generate_cards.js --input output/christmas_100.csv --output output/Christma
 node --test
 ```
 
+The tests never touch Music or your `output/` folder: the delete tests stand in for Music, and the web page test runs its own server on a free port with a temp folder (`BINGO_OUT`). CI runs them on every push.
+
 ## License
 
 [MIT](LICENSE)

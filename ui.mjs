@@ -12,7 +12,7 @@ import { select, exportPlaylists, parseCsv } from './playlists.mjs';
 import { odds, keyStats } from './odds.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
-const OUT = path.join(HERE, 'output');
+const OUT = process.env.BINGO_OUT ? path.resolve(process.env.BINGO_OUT) : path.join(HERE, 'output'); // BINGO_OUT: tests use a temp folder
 const PORT = Number(process.env.PORT) || 4321;
 const ALL = { match: [], keep: [], 'dupes-only': false };
 const run = promisify(execFile);

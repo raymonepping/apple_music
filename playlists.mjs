@@ -230,6 +230,9 @@ const restoreOne = (name, ids) =>
     return ids.length;
   }, name, ids);
 
+// The Music bridge in one object, so tests can stand in for Music.
+export const music = { listMeta, fetchTracks, deleteOne, libraryIndex, restoreOne };
+
 // ---------- UI ----------
 
 const tty = process.stderr.isTTY;
@@ -247,7 +250,7 @@ function loadTracks(playlists) {
   playlists.forEach((p, i) => {
     progress(i + 1, playlists.length, `reading "${p.name}"`);
     try {
-      p.tracks ??= fetchTracks(p.id) ?? [];
+      p.tracks ??= music.fetchTracks(p.id) ?? [];
     } catch (e) {
       throw new Error(`reading "${p.name}" failed, nothing deleted: ${e.message}`);
     }
@@ -258,7 +261,7 @@ function loadTracks(playlists) {
 export function select(opts) {
   const keep = new Set([...KEEP, ...opts.keep]);
   const globs = opts.match.map(globToRegex);
-  let picked = listMeta().filter(
+  let picked = music.listMeta().filter(
     (p) => p.kind === 'none' && !keep.has(p.name) && (!globs.length || globs.some((g) => g.test(p.name))),
   );
   if (opts['dupes-only']) {
@@ -313,8 +316,9 @@ async function confirm(n) {
   return answer.trim() === String(n);
 }
 
-async function main() {
+export async function main(args = process.argv.slice(2)) {
   const { values: opts, positionals } = parseArgs({
+    args,
     allowPositionals: true,
     options: {
       match: { type: 'string', multiple: true, default: [] },
@@ -352,7 +356,7 @@ async function main() {
     const tally = { deleted: 0, gone: 0 }, failed = [];
     picked.forEach((p, i) => {
       progress(i + 1, picked.length, `deleting "${p.name}"`);
-      try { tally[deleteOne(p.id)]++; } catch (e) { failed.push(`${p.name}: ${e.message}`); }
+      try { tally[music.deleteOne(p.id)]++; } catch (e) { failed.push(`${p.name}: ${e.message}`); }
     });
     progressDone();
     console.log(`Deleted ${tally.deleted}, already gone ${tally.gone}, failed ${failed.length}.`);
@@ -364,15 +368,15 @@ async function main() {
     if (!file) throw new Error('restore needs a backup file: node playlists.mjs restore backups/<file>.csv');
     const globs = opts.match.map(globToRegex);
     const wanted = fromCsv(readFileSync(file, 'utf8')).filter((p) => !globs.length || globs.some((g) => g.test(p.name)));
-    const existing = new Set(listMeta().map((p) => p.name)); // names present before this run; rerunning skips finished ones
-    const lib = libraryIndex();
+    const existing = new Set(music.listMeta().map((p) => p.name)); // names present before this run; rerunning skips finished ones
+    const lib = music.libraryIndex();
     let made = 0, skipped = 0, added = 0;
     const missing = [];
     wanted.forEach((p, i) => {
       if (existing.has(p.name)) return skipped++;
       progress(i + 1, wanted.length, `restoring "${p.name}" (${p.tracks.length} tracks)`);
       const r = resolveTracks(p.tracks, lib);
-      added += restoreOne(p.name, r.found);
+      added += music.restoreOne(p.name, r.found);
       made++;
       missing.push(...r.missing.map((t) => ({ ...t, playlist: p.name })));
     });
@@ -392,7 +396,7 @@ async function main() {
   }
 
   if (cmd === 'library-dupes') {
-    const groups = findTrackDupes(libraryIndex());
+    const groups = findTrackDupes(music.libraryIndex());
     const extra = groups.reduce((n, g) => n + g.length - 1, 0);
     const mmss = (s) => `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, '0')}`;
     if (opts.out) {

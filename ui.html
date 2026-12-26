@@ -114,8 +114,9 @@
   .badge { display: inline-block; background: var(--ok); color: #fff; border-radius: 10px; padding: 0 8px; font-size: 12px; font-weight: 700; }
 
   @media (max-width: 900px) {
-    .app { grid-template-columns: 1fr; }
-    .side { position: static; height: auto; padding: 12px; border-right: none; border-bottom: 1px solid var(--line); }
+    .app { grid-template-columns: minmax(0, 1fr); } /* minmax: the step bar scrolls inside its row instead of widening the page */
+    .side { position: static; height: auto; min-width: 0; padding: 12px; border-right: none; border-bottom: 1px solid var(--line); }
+    .side a { white-space: nowrap; }
     .side .tag { display: none; }
     .side ol { grid-auto-flow: column; overflow-x: auto; }
     .cols { grid-template-columns: 1fr; }
@@ -130,7 +131,8 @@
   /* Fixed to the window: always in view, page content scrolls under the frosted strip */
   .foot { position: fixed; left: var(--side); right: 0; bottom: 0; z-index: 5; padding: 0 36px 10px; color: var(--muted); font-size: 13px;
     background: rgb(244 244 246 / 0.9); -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); }
-  @media (max-width: 900px) { .foot { left: 0; padding: 0 16px 8px; } main { padding-bottom: 120px; } }
+  /* On a phone the footer would cover a fifth of the screen: it ends the page instead */
+  @media (max-width: 900px) { .foot { position: static; padding: 24px 16px 12px; } main { padding-bottom: 0; } }
   .foot-rail { height: 2px; margin-bottom: 10px; opacity: 0.75; background: linear-gradient(90deg, transparent, var(--line) 18%, var(--accent) 50%, var(--line) 82%, transparent); }
   .foot-tag { display: flex; align-items: center; justify-content: center; gap: 10px; margin: 0 0 4px; font-style: italic; font-size: 14px; }
   .eq { display: inline-flex; align-items: flex-end; gap: 2px; height: 14px; }
@@ -211,11 +213,11 @@
         </div>
         <div class="panel">
           <h2>Song lists in output/</h2>
-          <div class="scroll"><table class="list" id="lists-table"><thead><tr><th>File</th><th>Songs</th><th>Exported</th></tr></thead><tbody></tbody></table></div>
+          <div class="scroll" tabindex="0" role="region" aria-label="Song lists"><table class="list" id="lists-table"><thead><tr><th>File</th><th>Songs</th><th>Exported</th></tr></thead><tbody></tbody></table></div>
           <p id="lists-empty" class="hint" hidden>No song lists yet. Export a playlist first.</p>
           <div id="preview" hidden>
             <h2 style="margin-top:18px" id="preview-title"></h2>
-            <div class="scroll"><table class="list" id="preview-table"><thead><tr><th>#</th><th>Artist</th><th>Song</th><th>Year</th></tr></thead><tbody></tbody></table></div>
+            <div class="scroll" tabindex="0" role="region" aria-label="Songs in this list"><table class="list" id="preview-table"><thead><tr><th>#</th><th>Artist</th><th>Song</th><th>Year</th></tr></thead><tbody></tbody></table></div>
             <div class="actions"><button id="use-list" type="button">Make cards from this list</button></div>
           </div>
         </div>
@@ -279,9 +281,9 @@
         <div><label for="goto">Go to card</label><input id="goto" type="number" min="1" placeholder="no."></div>
         <button id="print" type="button" class="secondary">Print all</button>
         <div class="pager">
-          <button id="prev" type="button" class="secondary" aria-label="Previous cards">‹ Prev</button>
+          <button id="prev" type="button" class="secondary"><span aria-hidden="true">‹</span> Prev</button>
           <span id="page-info" aria-live="polite"></span>
-          <button id="next" type="button" class="secondary" aria-label="Next cards">Next ›</button>
+          <button id="next" type="button" class="secondary">Next <span aria-hidden="true">›</span></button>
         </div>
       </div>
       <p id="view-status" class="status" role="status" aria-live="polite"></p>
@@ -306,12 +308,12 @@
         <div class="cols odds-cols" style="margin-top:16px">
           <div class="panel">
             <h2>Chance someone has called it, after so many songs</h2>
-            <div class="scroll"><table class="list leader" id="odds-curve"><thead><tr><th class="n">After</th><th class="n">Time</th><th class="n">Line bingo</th><th class="n">Full card</th></tr></thead><tbody></tbody></table></div>
+            <div class="scroll" tabindex="0" role="region" aria-label="Odds song by song"><table class="list leader" id="odds-curve"><thead><tr><th class="n">After</th><th class="n">Time</th><th class="n">Line bingo</th><th class="n">Full card</th></tr></thead><tbody></tbody></table></div>
           </div>
           <div class="panel">
             <h2>Is every card fair?</h2>
             <p class="hint" id="odds-fair"></p>
-            <div class="scroll"><table class="list leader" id="odds-cards"><thead><tr><th>Card</th><th class="n">Wins the line</th><th class="n">Wins the full card</th></tr></thead><tbody></tbody></table></div>
+            <div class="scroll" tabindex="0" role="region" aria-label="Each card's chance to win"><table class="list leader" id="odds-cards"><thead><tr><th>Card</th><th class="n">Wins the line</th><th class="n">Wins the full card</th></tr></thead><tbody></tbody></table></div>
           </div>
         </div>
       </div>
@@ -339,7 +341,7 @@
           </div>
           <div class="panel" style="margin-top:16px">
             <h2>All cards</h2>
-            <div class="scroll"><table class="list leader" id="leader"><thead><tr><th>Card</th><th>Lines</th><th>Marked</th><th>Best line</th></tr></thead><tbody></tbody></table></div>
+            <div class="scroll" tabindex="0" role="region" aria-label="Cards closest to bingo"><table class="list leader" id="leader"><thead><tr><th>Card</th><th>Lines</th><th>Marked</th><th>Best line</th></tr></thead><tbody></tbody></table></div>
           </div>
         </div>
       </div>

@@ -1,31 +1,13 @@
 # Contributing
 
-Thank you for considering contributing to this project!
+Issues and pull requests are welcome. This is a small tool with one maintainer.
 
-## Workflow
+1. Fork the repository and branch from `main`.
+2. Keep to the style of the file you change: plain Node.js, no dependencies.
+3. Add or update a test for what you change, and run `node --test`. CI runs the same on every push and pull request.
+4. Use [Conventional Commits](https://www.conventionalcommits.org/) (`feat:`, `fix:`, `docs:`, `chore:`).
+5. Open a pull request against `main` saying what changed and why.
 
-1. Fork the repository and create a feature branch from \`main\`.
-2. Make your changes, following the code style of the project.
-3. Commit using clear, conventional commit messages (\`feat:\`, \`fix:\`, \`chore:\`, etc.).
-4. Open a pull request against \`main\` with a description of what changed and why.
+Test fixtures are synthetic ("Artist 1", "Song 1"): never commit a real playlist export, backup or card set. `output/`, `input/` and `backups/` are git-ignored for that reason.
 
-## Commit messages
-
-Use [Conventional Commits](https://www.conventionalcommits.org/):
-
-\`\`\`
-feat: add new feature
-fix: correct a bug
-chore: update dependencies
-docs: improve README
-\`\`\`
-
-## Secrets & security
-
-- Never commit secrets, credentials, or \`.env\` files.
-- The pre-commit hook will block sensitive filenames and run Gitleaks automatically.
-- Report security vulnerabilities privately rather than opening a public issue.
-
-## Code review
-
-All pull requests require at least one approval before merging.
+Never commit secrets: a gitleaks workflow scans every push. Report a security problem privately through the repository's Security tab, not in a public issue.
